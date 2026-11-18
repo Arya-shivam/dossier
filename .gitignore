@@ -56,3 +56,6 @@ next-env.d.ts
 /e2e/.auth/
 /playwright-report/
 /test-results/
+
+# Retired gateway data stays private; it is not used by the app.
+/.treg/
