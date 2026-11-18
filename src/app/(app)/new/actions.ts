@@ -29,8 +29,9 @@ export const handOffToClaude = action(
   z.object({
     posting: z.string().trim().min(1, "Paste a job posting first.").max(100_000),
     postingUrl: z.string().trim().max(2000),
+    postingId: z.string().max(100).nullable().optional(),
   }),
-  async ({ posting, postingUrl }) => ({ url: await handOffPastedPosting({ text: posting, url: /^https?:\/\//i.test(postingUrl) ? postingUrl : "" }) }),
+  async ({ posting, postingUrl, postingId }) => ({ url: await handOffPastedPosting({ text: posting, url: /^https?:\/\//i.test(postingUrl) ? postingUrl : "", postingId: postingId ?? undefined }) }),
 );
 
 const detailsSchema = z.object({

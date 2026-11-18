@@ -4,7 +4,7 @@ import { AgentCandidateStatus, JobStatus } from "@/generated/prisma/enums";
 import { formatDateTime } from "@/lib/dates";
 import { loadJobSearchConfig } from "@/lib/job-search/config";
 import { countryName } from "@/lib/job-search/countries";
-import { describeSearch, postedAgo, type JobSource } from "@/lib/job-search/search";
+import { describeSearch, isJobSource, postedAgo, type JobSource } from "@/lib/job-search/search";
 import { SOURCE_INFO } from "@/lib/job-search/sources";
 import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
@@ -108,7 +108,9 @@ export async function loadAgentView(now = new Date()): Promise<AgentView> {
     : null;
   const setupProblem = await agentSetupProblem(query);
 
-  const view = (candidate: (typeof candidates)[number]): AgentCandidateView => ({
+  const view = (candidate: (typeof candidates)[number]): AgentCandidateView => {
+    if (!isJobSource(candidate.source)) throw new Error("Import-only opportunities cannot enter the job agent.");
+    return {
     id: candidate.id,
     title: candidate.title.trim() || "Untitled posting",
     company: candidate.company.trim(),
@@ -127,7 +129,8 @@ export async function loadAgentView(now = new Date()): Promise<AgentView> {
     error: candidate.error,
     applicationId: candidate.applicationId,
     draftJobId: draftJob.get(candidate.id) ?? null,
-  });
+    };
+  };
   const drafts = candidates.filter((candidate) => candidate.status === AgentCandidateStatus.DRAFTED && candidate.applicationId).map(view);
   const waiting = candidates.filter((candidate) => candidate.status !== AgentCandidateStatus.DRAFTED);
   const last = settings.agentRuns[0];

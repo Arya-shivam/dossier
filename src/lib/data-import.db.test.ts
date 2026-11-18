@@ -147,6 +147,46 @@ describe("importExport (E10-6)", () => {
     expect(await prisma().posting.findFirstOrThrow({ where: { externalId: "job-1" } })).toMatchObject({ applicationId: null });
   });
 
+  it("round-trips external opportunity provenance, manual destinations and user decisions", async () => {
+    const application = await prisma().application.findFirstOrThrow();
+    const opportunity = {
+      version: 1,
+      postId: "123456789",
+      roleKey: "backend-engineer",
+      sourceUrl: "https://x.com/i/web/status/123456789",
+      author: "@team",
+      capturedAt: "2026-10-29T12:00:00.000Z",
+      category: "possible",
+      matchedSkills: ["TypeScript"],
+      targets: [{ kind: "form", url: "https://forms.gle/role" }, { kind: "email", address: "jobs@example.com" }],
+      submissionMode: "manual",
+    };
+    const row = await prisma().posting.create({ data: {
+      source: "X", externalId: "123456789:backend-engineer", title: "Edited title",
+      description: "Original supplied posting text", url: opportunity.sourceUrl,
+      opportunity, dismissedAt: now, applicationId: application.id,
+    } });
+    const file = await asFile();
+    expect(file.postings.find((posting) => posting.id === row.id)?.opportunity).toEqual(opportunity);
+    await importExport(prisma(), file);
+    expect(await prisma().posting.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({
+      source: "X", title: "Edited title", description: "Original supplied posting text",
+      opportunity, applicationId: application.id, savedAt: null, dismissedAt: now,
+    });
+
+    // Pre-integration backups remain readable without the new nullable field.
+    const older = { ...file, schemaVersion: 5, postings: file.postings.filter((posting) => posting.source !== "X").map((posting) => {
+      const legacy: Partial<typeof posting> = { ...posting };
+      delete legacy.opportunity;
+      return legacy;
+    }) };
+    const parsed = parseExport(JSON.stringify(older));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) throw new Error(parsed.error);
+    await importExport(prisma(), parsed.data);
+    expect(await prisma().posting.count({ where: { source: "X" } })).toBe(0);
+  });
+
   it("restores past searches with what they found (E14-10)", async () => {
     await prisma().postingSearch.create({
       data: { source: "JSEARCH", query: { keywords: "designer" }, postings: [{ externalId: "job-1" }], found: 1, next: "cursor:2", createdAt: now },

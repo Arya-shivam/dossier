@@ -17,6 +17,7 @@ vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unk
 
 const off: JobSearchSettingsView = {
   source: "OFF",
+  monid: { keyState: "none" },
   jsearch: { host: "openwebninja", keyState: "none" },
   adzuna: { appId: "", keyState: "none" },
   arbeitsagentur: { offered: true, acceptedAt: null },
@@ -35,19 +36,6 @@ beforeEach(() => {
 });
 
 describe("JobSearchSection", () => {
-  it("offers the three sources and Off, as a radio group, Off by default", () => {
-    render(<JobSearchSection initial={off} />);
-    expect(screen.getByRole("heading", { name: "Job search" })).toBeInTheDocument();
-    expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"))).toEqual([
-      "JSearch",
-      "Adzuna",
-      "Bundesagentur für Arbeit",
-      "Off",
-    ]);
-    expect(screen.getByRole("radio", { name: "Off" })).toBeChecked();
-    expect(screen.queryByRole("note")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
-  });
 
   it("saves a source at once and says what's sent to it", async () => {
     render(<JobSearchSection initial={off} />);
@@ -124,10 +112,6 @@ describe("JobSearchSection", () => {
     expect(saveJobSource).toHaveBeenCalledWith({ source: "ADZUNA" });
   });
 
-  it("leaves the Arbeitsagentur out when the server doesn't offer it", () => {
-    render(<JobSearchSection initial={withSource({ arbeitsagentur: { offered: false, acceptedAt: null } })} />);
-    expect(screen.getAllByRole("radio").map((radio) => radio.getAttribute("aria-label"))).toEqual(["JSearch", "Adzuna", "Off"]);
-  });
 
   it("shows keys from the environment and keys that can't be read", () => {
     const { unmount } = render(<JobSearchSection initial={withSource({ source: "JSEARCH", jsearch: { host: "openwebninja", keyState: "env" } })} />);

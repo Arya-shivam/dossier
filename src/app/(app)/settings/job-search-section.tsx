@@ -10,19 +10,21 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
-import { JOB_SOURCES, type JobSource, type JSearchHost } from "@/lib/job-search/search";
+import { JOB_SOURCES, type JSearchHost } from "@/lib/job-search/search";
 import { JOB_KEY_UNREADABLE, JSEARCH_KEY_URLS, SOURCE_INFO, type JobKeyState, type JobSearchSettingsView } from "@/lib/job-search/sources";
 import { cn } from "@/lib/cn";
 
 import { saveJobSearchDetails, saveJobSource, saveJobSourceKey, testJobSource } from "./actions";
 import { SettingsSectionIntro } from "./settings-screen";
 
-type Choice = JobSource | "OFF";
+type Choice = JobSearchSettingsView["source"];
 
 const CHOICES: readonly { value: Choice; name: string; description: string; tag: string }[] = [
+  { value: "MONID", name: "Monid", description: "X, LinkedIn, Indeed, company careers, Greenhouse, Lever, Ashby and indexed job portals.", tag: "Choose channels · review live prices before searching" },
   ...JOB_SOURCES.map((source) => ({ value: source, ...SOURCE_INFO[source] })),
   { value: "OFF", name: "Off", description: "Find jobs stays off, and no search leaves your server.", tag: "Nothing is sent anywhere" },
 ];
+
 
 type Connection =
   | { status: "untested" }
@@ -61,7 +63,7 @@ export function JobSearchSection({ initial }: { initial: JobSearchSettingsView }
   const acceptArbeitsagentur = async () => apply(toastResult(await track(saveJobSource({ source: "ARBEITSAGENTUR", accepted: true }))));
   const choices = view.arbeitsagentur.offered ? CHOICES : CHOICES.filter((entry) => entry.value !== "ARBEITSAGENTUR");
   // The BA can't be tested, or searched, before its note is accepted.
-  const testable = source !== "ARBEITSAGENTUR" || Boolean(view.arbeitsagentur.acceptedAt);
+  const testable = source === "MONID" ? view.monid.keyState === "env" : source !== "ARBEITSAGENTUR" || Boolean(view.arbeitsagentur.acceptedAt);
 
   const chooseHost = async (host: JSearchHost) => {
     setView((current) => ({ ...current, jsearch: { ...current.jsearch, host } }));
@@ -129,10 +131,17 @@ export function JobSearchSection({ initial }: { initial: JobSearchSettingsView }
       {source !== "OFF" && (
         <>
           <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
-            Your searches (keywords, place and filters) go to {SOURCE_INFO[source].name}. Nothing from your profile does.
+            {source === "MONID" ? "Only your query and chosen location go to Monid and its discovery providers. Your profile and resume are not sent." : <>Your searches (keywords, place and filters) go to {SOURCE_INFO[source].name}. Nothing from your profile does.</>}
           </p>
 
           <Card className="flex flex-col gap-5">
+            {source === "MONID" && (
+              <div className="flex flex-col gap-2 text-sm">
+                <p>{view.monid.keyState === "env" ? "API key configured through MONID_API_KEY on your server." : "Set MONID_API_KEY in your server's .env file and restart Dossier."}</p>
+                <p className="text-muted">Choose search channels in Find Jobs, check their current prices for free, then approve a bounded search. Up to 10 results per channel; the quoted batch must be at most $0.05. Actual charges and a daily planning estimate are shown. No AI provider key is needed.</p>
+                <p className="text-muted">Test connection checks access without running a paid search. The scheduled job agent still requires JSearch or Adzuna.</p>
+              </div>
+            )}
             {source === "JSEARCH" && (
               <>
                 <HostChoice host={view.jsearch.host} onChange={(host) => void chooseHost(host)} />
@@ -267,14 +276,14 @@ function KeyField({
   );
 }
 
-function ConnectionStatus({ connection, source }: { connection: Connection; source: JobSource }) {
+function ConnectionStatus({ connection, source }: { connection: Connection; source: Exclude<Choice, "OFF"> }) {
   const [dot, text, message] =
     connection.status === "connected"
-      ? ["bg-success", "text-success", `Connected · ${SOURCE_INFO[source].name} answered in ${connection.seconds.toLocaleString("en-US")} s`]
+      ? ["bg-success", "text-success", `Connected · ${source === "MONID" ? "Monid" : SOURCE_INFO[source].name} answered in ${connection.seconds.toLocaleString("en-US")} s`]
       : connection.status === "failed"
         ? ["bg-error", "text-error", connection.message]
         : connection.status === "testing"
-          ? ["bg-status-offer", "text-muted", "Sending a small search…"]
+          ? ["bg-status-offer", "text-muted", source === "MONID" ? "Checking Monid access…" : "Sending a small search…"]
           : ["bg-faint", "text-muted", source === "JSEARCH" ? "Not tested since your last change · a test uses one search from your plan" : "Not tested since your last change"];
   return (
     <p role="status" className={cn("flex items-center gap-2 text-control", text)}>

@@ -9,6 +9,7 @@ import { plainUnit, type UnitRenderer } from "@/components/documents/document-pa
 import { DocumentPreview } from "@/components/documents/document-preview";
 import { DownloadPdfButton } from "@/components/documents/download-pdf-button";
 import { TailoredLetter, TailoredResume } from "@/components/documents/tailored-documents";
+import { OpportunityDestinations } from "@/components/opportunity-destinations";
 import { toast, toastResult } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -621,6 +622,7 @@ export function ApplicationView({
         actions={
           <>
             {application.archived && <span className="rounded-full bg-track px-3 py-1.5 text-meta text-muted">Archived</span>}
+            {posting.opportunity && <span className="shrink-0 rounded-control bg-track px-2 py-1 text-xs text-muted">Manual</span>}
             {application.awaitingReview && (
               <Link href="/agent" className="rounded-full bg-warning-surface px-3 py-1.5 text-meta text-warning hover:text-warning">
                 From the job agent · waiting for review
@@ -655,6 +657,20 @@ export function ApplicationView({
           <TabsTrigger value="notes">{notes > 0 ? `Notes · ${notes}` : "Notes"}</TabsTrigger>
         </TabsList>
       </ApplicationHeader>
+      {posting.opportunity && (
+        <section aria-label="Manual application handoff" className="mx-5 my-4 flex flex-col gap-3 rounded-card border border-line-card bg-card px-4 py-3 sm:mx-10">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="max-w-[760px] text-sm">
+              Review your documents and use Download PDF above. Submit through the destination yourself, then use the status control to mark it Sent. Nothing is filled or sent automatically.
+            </p>
+            <Button size="sm" variant="secondary" onClick={() => selectTab("email")}>Review email</Button>
+          </div>
+          <details className="text-sm">
+            <summary className="cursor-pointer py-1 font-medium hover:text-primary-text">Source and application destinations</summary>
+            <div className="pt-3"><OpportunityDestinations opportunity={posting.opportunity} /></div>
+          </details>
+        </section>
+      )}
 
       <div className="@container flex min-h-0 flex-1 flex-wrap @min-[780px]/page:flex-nowrap">
         <TabsContent value="resume" className="flex min-h-0 min-w-0 flex-[999_1_480px]">

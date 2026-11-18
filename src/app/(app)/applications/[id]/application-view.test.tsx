@@ -1041,3 +1041,37 @@ describe("the Email tab", () => {
     expect(listVersions).toHaveBeenLastCalledWith({ id: "app-1", document: "EMAIL" });
   });
 });
+
+describe("manual imported opportunity handoff", () => {
+  it("keeps existing PDF, email and status controls while separating evidence from submission", async () => {
+    const user = userEvent.setup();
+    render(
+      <ApplicationView
+        {...props}
+        posting={{
+          ...props.posting,
+          opportunity: {
+            version: 1, postId: "123", roleKey: "product-designer",
+            sourceUrl: "https://x.com/i/web/status/123", author: "@ledgerly",
+            capturedAt: "2026-10-28T12:00:00.000Z", category: "relevant",
+            matchedSkills: ["Figma"], submissionMode: "manual",
+            targets: [{ kind: "form", url: "https://forms.example.com/designer" }],
+          },
+        }}
+      />,
+    );
+    const handoff = within(screen.getByRole("region", { name: "Manual application handoff" }));
+    expect(screen.getByText("Manual")).toBeInTheDocument();
+    expect(handoff.getByText(/Nothing is filled or sent automatically/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download PDF" })).toHaveAttribute("href", "/api/pdf?doc=resume&application=app-1");
+    await user.click(handoff.getByText("Source and application destinations"));
+    expect(handoff.getByRole("link", { name: /View on X/ })).toHaveAttribute("href", "https://x.com/i/web/status/123");
+    expect(handoff.getByRole("link", { name: /Application form/ })).toHaveAttribute("href", "https://forms.example.com/designer");
+    await user.click(handoff.getByRole("button", { name: "Review email" }));
+    expect(screen.getByRole("tab", { name: "Email" })).toHaveAttribute("aria-selected", "true");
+    expect(startWritingEmail).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("tab", { name: /Job posting/ }));
+    expect(screen.getByRole("heading", { name: "Captured posting snapshot" })).toBeInTheDocument();
+    expect(screen.getByText(/Saved evidence, not a live vacancy check/)).toBeInTheDocument();
+  });
+});

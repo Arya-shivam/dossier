@@ -28,7 +28,10 @@ vi.mock("@/lib/job-search/find", () => ({
 }));
 vi.mock("@/lib/jobs/runner", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/jobs/runner")>()),
-  startJob: vi.fn(async () => "draft-job"),
+  startJob: vi.fn(async (definition: { type: string }, input: Record<string, string | null>, options: { key?: string } = {}) => {
+    const job = await db.client!.job.create({ data: { type: definition.type, input, key: options.key } });
+    return job.id;
+  }),
 }));
 // Trimming renders PDFs; here nothing needs cutting.
 vi.mock("@/lib/page-limit", async (importOriginal) => ({
@@ -71,6 +74,23 @@ beforeEach(async () => {
   const code = await issueCode({ clientId, redirectUri: CLAUDE, codeChallenge: challengeOf(verifier), resource: "" });
   token = (await exchangeCode({ code, clientId, redirectUri: CLAUDE, verifier })).access_token;
 });
+
+const external = {
+  post_id: "1912345678901234567",
+  role_key: "product-designer",
+  source_url: "https://x.com/acme/status/1912345678901234567",
+  posting_text: "Acme is hiring a Product Designer in Berlin. Figma and design systems. Apply using our form or email design@acme.example.",
+  author: "Acme",
+  title: "Product Designer",
+  company: "Acme",
+  location: "Berlin",
+  skills: ["Figma"],
+  targets: [
+    { kind: "form", url: "https://forms.google.com/acme-design" },
+    { kind: "email", address: "design@acme.example" },
+    { kind: "dm", url: "https://x.com/acme" },
+  ],
+};
 afterAll(() => prisma().$disconnect());
 
 /** Calls a tool; its text answer, parsed when it's JSON, and whether it's an error. */
@@ -147,6 +167,99 @@ describe("the Claude connector's tools (#221)", () => {
     expect(await tool("get_posting")).toMatchObject({ isError: true, text: "Give posting_id, paste_id, search_id and number, posting_url, or posting_text." });
   });
 
+  it("saves and lists X source snapshots and manual targets without fetching, independently for each role", async () => {
+    fake.fetched = { ok: false, error: "The source must not be fetched." };
+    const before = await prisma().application.count();
+    const saved = await tool("save_posting", external);
+    expect(saved.isError).toBe(false);
+    const id = saved.json.posting_id as string;
+    expect((await tool("save_posting", external)).json.posting_id).toBe(id);
+    const another = await tool("save_posting", { ...external, role_key: "design-lead", title: "Design Lead" });
+    expect(another.json.posting_id).not.toBe(id);
+    expect(await prisma().posting.count({ where: { source: "X" } })).toBe(2);
+    await prisma().posting.update({ where: { id }, data: { complete: false } });
+    expect((await tool("get_posting", { posting_id: id })).json).toMatchObject({
+      text: external.posting_text,
+      title: external.title,
+      company: external.company,
+    });
+    const listed = (await tool("list_opportunities")).json.opportunities as Record<string, unknown>[];
+    expect(listed).toEqual(expect.arrayContaining([expect.objectContaining({
+      posting_id: id,
+      posting_text: external.posting_text,
+      application_id: null,
+      opportunity: expect.objectContaining({ submissionMode: "manual", targets: external.targets }),
+    })]));
+    await prisma().posting.update({ where: { id }, data: { dismissedAt: new Date() } });
+    expect(((await tool("list_opportunities")).json.opportunities as { posting_id: string }[]).some((row) => row.posting_id === id)).toBe(false);
+    expect(await prisma().application.count()).toBe(before);
+  });
+
+  it("keeps supplied text and its attribution URL together, without fetching that URL", async () => {
+    fake.fetched = { ok: false, error: "Do not fetch pasted evidence." };
+    expect((await tool("get_posting", { posting_text: "Original pasted hiring post.", posting_url: external.source_url })).json).toMatchObject({
+      text: "Original pasted hiring post.",
+      url: external.source_url,
+    });
+    const saved = await tool("save_application", {
+      posting_text: "Original pasted hiring post.",
+      posting_url: external.source_url,
+      details: { company: "Acme", role: "Designer" },
+      resume: { summary: "Product designer.", roles: [], skills: ["Figma"] },
+      cover_letter: { paragraphs: [{ text: "I'd like to help Acme." }] },
+    });
+    expect(saved.isError).toBe(false);
+    expect(await prisma().application.findUniqueOrThrow({ where: { id: saved.json.application_id as string } })).toMatchObject({
+      postingText: "Original pasted hiring post.",
+      postingUrl: external.source_url,
+      status: "DRAFT",
+    });
+  });
+
+  it("drafts only the selected saved snapshot and returns the same reviewed application on repeats", async () => {
+    const imported = await tool("save_posting", external);
+    const postingId = imported.json.posting_id as string;
+    fake.fetched = { ok: false, error: "Do not fetch saved evidence." };
+    const input = {
+      posting_id: postingId,
+      details: { company: "Acme", role: "Product Designer" },
+      resume: { summary: "Product designer.", roles: [], skills: ["Figma"] },
+      cover_letter: { paragraphs: [{ text: "I'd like to help Acme." }] },
+    };
+    const saved = await tool("save_application", input);
+    expect(saved.isError).toBe(false);
+    const id = saved.json.application_id as string;
+    expect(await prisma().application.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      postingText: external.posting_text,
+      status: "DRAFT",
+    });
+    await prisma().application.update({ where: { id }, data: { title: "Human-reviewed draft", status: "SCREENING" } });
+    expect((await tool("save_application", input)).json.application_id).toBe(id);
+    expect((await tool("draft_application", { posting_id: postingId })).json.application_id).toBe(id);
+    expect(await prisma().application.findUniqueOrThrow({ where: { id } })).toMatchObject({ title: "Human-reviewed draft", status: "SCREENING" });
+  });
+
+  it("retains the imported opportunity when a new-application handoff uses a pasted snapshot", async () => {
+    const imported = await tool("save_posting", external);
+    const postingId = imported.json.posting_id as string;
+    const chat = await handOffPastedPosting({ text: external.posting_text, url: external.source_url, postingId });
+    const pasteId = /paste_id "([^"]+)"/.exec(new URL(chat).searchParams.get("q")!)![1];
+    const saved = await tool("save_application", {
+      paste_id: pasteId,
+      details: { company: "Acme", role: "Product Designer" },
+      resume: { summary: "", roles: [], skills: [] },
+      cover_letter: { paragraphs: [{ text: "Please consider my application." }] },
+    });
+    expect(saved.isError).toBe(false);
+    expect((await prisma().posting.findUniqueOrThrow({ where: { id: postingId } })).applicationId).toBe(saved.json.application_id);
+    expect((await tool("save_application", {
+      posting_id: postingId,
+      details: { company: "Acme", role: "Product Designer" },
+      resume: { summary: "", roles: [], skills: [] },
+      cover_letter: { paragraphs: [{ text: "Please consider my application." }] },
+    })).json.application_id).toBe(saved.json.application_id);
+  });
+
   it("saves an application Claude wrote, linked to the posting it came from", async () => {
     const search = await storeSearch([found("p1", "Product Designer")]);
     const profile = await prisma().experience.findFirstOrThrow({ orderBy: { sort: "asc" } });
@@ -171,7 +284,7 @@ describe("the Claude connector's tools (#221)", () => {
   it("has Dossier's own model draft one only when there is one, and says how it's coming along", async () => {
     expect((await tool("draft_application", { posting_text: "Designer at Acme" })).text).toContain("save_application");
     fake.aiUsable = true;
-    expect((await tool("draft_application", { posting_text: "Designer at Acme", note: "Stress Figma" })).json).toMatchObject({ draft_id: "draft-job", status: "started" });
+    expect((await tool("draft_application", { posting_text: "Designer at Acme", note: "Stress Figma" })).json).toMatchObject({ status: "started" });
     expect(await tool("draft_application", {})).toMatchObject({ isError: true });
 
     expect(await tool("check_draft", { draft_id: "nope" })).toMatchObject({ isError: true, text: "There's no such draft." });
@@ -182,6 +295,45 @@ describe("the Claude connector's tools (#221)", () => {
     const ledgerly = await prisma().application.findFirstOrThrow({ where: { company: "Ledgerly" } });
     await prisma().job.update({ where: { id: job.id }, data: { status: "DONE", error: null, result: { applicationId: ledgerly.id } } });
     expect((await tool("check_draft", { draft_id: job.id })).json).toMatchObject({ status: "done", application_id: ledgerly.id });
+  });
+
+  it("queues one keyed job for concurrent requests for the same saved posting or raw snapshot", async () => {
+    fake.aiUsable = true;
+    const saved = await tool("save_posting", external);
+    const source = { posting_id: saved.json.posting_id };
+    const results = await Promise.all([tool("draft_application", source), tool("draft_application", source)]);
+    expect(results.every((result) => !result.isError)).toBe(true);
+    expect(results[0].json.draft_id).toBe(results[1].json.draft_id);
+    expect(await prisma().job.count({ where: { type: "connector-draft" } })).toBe(1);
+    expect((await prisma().posting.findUniqueOrThrow({ where: { id: source.posting_id as string } })).applicationId).toBeNull();
+
+    // Start a separate snapshot with no Posting row; duplicate requests still share one job.
+    await prisma().job.deleteMany();
+    const pasted = { posting_text: "Raw pasted role", posting_url: external.source_url };
+    const raw = await Promise.all([tool("draft_application", pasted), tool("draft_application", pasted)]);
+    expect(raw.every((result) => !result.isError)).toBe(true);
+    expect(raw[0].json.draft_id).toBe(raw[1].json.draft_id);
+    expect(await prisma().job.count({ where: { type: "connector-draft" } })).toBe(1);
+    const existing = await prisma().application.findFirstOrThrow();
+    await prisma().job.update({
+      where: { id: raw[0].json.draft_id as string },
+      data: { status: "DONE", result: { applicationId: existing.id }, applicationId: existing.id },
+    });
+    expect((await tool("draft_application", pasted)).json.draft_id).toBe(raw[0].json.draft_id);
+    expect((await tool("check_draft", { draft_id: raw[0].json.draft_id })).json.application_id).toBe(existing.id);
+  });
+
+  it("permits a new draft after failure while concurrent retries still share one job", async () => {
+    fake.aiUsable = true;
+    const saved = await tool("save_posting", external);
+    const source = { posting_id: saved.json.posting_id };
+    const first = await tool("draft_application", source);
+    await prisma().job.update({ where: { id: first.json.draft_id as string }, data: { status: "FAILED", error: "Temporary provider outage" } });
+    const retry = await Promise.all([tool("draft_application", source), tool("draft_application", source)]);
+    expect(retry[0].isError).toBe(false);
+    expect(retry[0].json.draft_id).not.toBe(first.json.draft_id);
+    expect(retry[1].json.draft_id).toBe(retry[0].json.draft_id);
+    expect(await prisma().job.count({ where: { type: "connector-draft", status: "QUEUED" } })).toBe(1);
   });
 
   it("shows more of a search, and scores postings handed over by id", async () => {

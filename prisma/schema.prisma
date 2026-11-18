@@ -575,11 +575,13 @@ model Note {
 
 // ─── Job search (E14) ────────────────────────────────────────────────────────
 
-/// The job sources Find jobs can search (E14-1 to E14-3).
+/// Legacy job-board adapters and saved discovery evidence (whose actual source is in opportunity metadata).
 enum PostingSource {
   JSEARCH
   ADZUNA
   ARBEITSAGENTUR
+  X
+  DISCOVERY
 }
 
 /// A posting from Find jobs that the user kept (E14-5): saved, dismissed, or
@@ -588,7 +590,7 @@ enum PostingSource {
 model Posting {
   id            String        @id @default(cuid())
   source        PostingSource
-  /// The source's own id for it.
+  /// Native source/role identity; DISCOVERY hashes the native identity and role key.
   externalId    String
   title         String        @default("")
   company       String        @default("")
@@ -603,6 +605,10 @@ model Posting {
   /// Where the source found it, e.g. "LinkedIn".
   via           String        @default("")
   description   String        @default("")
+  /// Versioned provenance and manual application destinations for external imports.
+  opportunity   Json?
+  /// Canonical evidence URL plus role identity for conservative cross-channel dedupe.
+  discoveryKey  String?       @unique
   /// False while the description is only the start of the posting.
   complete      Boolean       @default(false)
   savedAt       DateTime?
@@ -627,6 +633,8 @@ model ClaudePaste {
   text      String
   /// The posting's link, when one was given; always http(s), or empty.
   url       String   @default("")
+  /// Original saved opportunity, retained across external-assistant handoff.
+  postingId String?
   expiresAt DateTime
   createdAt DateTime @default(now())
 

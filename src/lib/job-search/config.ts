@@ -15,8 +15,10 @@ import { ARBEITSAGENTUR_NOTE, SOURCE_INFO, type JobKeyState, type JobSearchSetti
 // key, so a key only ever goes to the source it's for.
 
 export type JobSearchConfig = {
-  /** The source in effect; null while job search is off. */
+  /** The built-in job-board source; null when off or Monid is selected. */
   source: JobSource | null;
+  monidSelected: boolean;
+  monid: { keyState: "env" | "none" };
   /** Whether the choice is saved in Settings, rather than coming from DOSSIER_JOBS_SOURCE. */
   saved: boolean;
   jsearch: { key: string | null; host: JSearchHost; keyState: JobKeyState };
@@ -31,7 +33,7 @@ export type JobSearchConfig = {
 type SavedJobSettings = Pick<SettingsData, "jobSource" | "jsearchKeyEnc" | "jsearchHost" | "adzunaAppId" | "adzunaKeyEnc" | "arbeitsagenturAcceptedAt">;
 type JobEnv = Pick<
   Env,
-  "DOSSIER_JOBS_SOURCE" | "DOSSIER_JSEARCH_KEY" | "DOSSIER_JSEARCH_HOST" | "DOSSIER_ADZUNA_APP_ID" | "DOSSIER_ADZUNA_KEY" | "DOSSIER_JOBS_ARBEITSAGENTUR"
+  "DOSSIER_JOBS_SOURCE" | "DOSSIER_JSEARCH_KEY" | "DOSSIER_JSEARCH_HOST" | "DOSSIER_ADZUNA_APP_ID" | "DOSSIER_ADZUNA_KEY" | "DOSSIER_JOBS_ARBEITSAGENTUR" | "MONID_API_KEY"
 >;
 
 const FROM_ENV: Record<NonNullable<Env["DOSSIER_JOBS_SOURCE"]>, JobSource | null> = {
@@ -60,7 +62,9 @@ export function resolveJobSearchConfig(saved: SavedJobSettings, source: JobEnv, 
   const chosen = saved.jobSource ? (saved.jobSource === "OFF" ? null : saved.jobSource) : source.DOSSIER_JOBS_SOURCE ? FROM_ENV[source.DOSSIER_JOBS_SOURCE] : null;
   return {
     // A BA choice saved before the server turned it off counts as Off.
-    source: chosen === "ARBEITSAGENTUR" && !offered ? null : chosen,
+    source: chosen === "MONID" || (chosen === "ARBEITSAGENTUR" && !offered) ? null : chosen,
+    monidSelected: chosen === "MONID",
+    monid: { keyState: source.MONID_API_KEY ? "env" : "none" },
     saved: saved.jobSource !== null,
     jsearch: {
       ...jsearchKey,
@@ -93,7 +97,8 @@ export function arbeitsagenturStartupNotice(config: JobSearchConfig): string | n
 /** What Settings → Job search shows: the source and the keys' states, never the keys. */
 export function jobSearchView(config: JobSearchConfig): JobSearchSettingsView {
   return {
-    source: config.source ?? "OFF",
+    source: config.monidSelected ? "MONID" : config.source ?? "OFF",
+    monid: config.monid,
     jsearch: { host: config.jsearch.host, keyState: config.jsearch.keyState },
     adzuna: { appId: config.adzuna.appId, keyState: config.adzuna.keyState },
     arbeitsagentur: config.arbeitsagentur,

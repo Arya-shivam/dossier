@@ -37,14 +37,14 @@ export async function connectorSince(): Promise<string | null> {
 }
 
 /**
- * Whether Claude may be sent back to `uri`: Claude's own callback, or a
- * loopback address on any port (Claude's command-line app signs in through one).
+ * Whether a connector may return to a hosted Claude callback or a local
+ * MCP client's callback. Codex appends a server-specific callback id.
  */
 export function allowedRedirect(uri: string): boolean {
   if (HOSTED_CALLBACKS.has(uri)) return true;
   try {
     const url = new URL(uri);
-    return url.protocol === "http:" && isLoopback(url) && url.pathname === "/callback";
+    return url.protocol === "http:" && isLoopback(url) && !url.username && !url.password && !url.search && !url.hash && /^\/callback(?:\/[A-Za-z0-9_-]{1,128})?$/.test(url.pathname);
   } catch {
     return false;
   }

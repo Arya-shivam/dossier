@@ -82,6 +82,7 @@ export function JobsScreen({
       <PageHeader
         title="Find jobs"
         description={`Search ${source ? SOURCE_INFO[source].name : "job postings"} for postings near you, then start an application from the one you like.`}
+        actions={<Link href="/jobs/opportunities" className={buttonClassName("secondary", "sm")}>Opportunities</Link>}
       />
       <ViewTabs view={view} counts={counts} />
     </>

@@ -27,6 +27,7 @@ import {
   VersionCause,
 } from "@/generated/prisma/enums";
 import { decryptApiKey } from "@/lib/ai/api-key";
+import { opportunityMetadataSchema } from "@/lib/opportunities";
 import { decryptSecret, JOB_SOURCE_KEY } from "@/lib/secrets";
 import { appVersion } from "@/lib/version";
 
@@ -40,10 +41,10 @@ import { appVersion } from "@/lib/version";
 // behind: they belong to the server or the mailbox, not the user's data.
 
 export const EXPORT_FORMAT = "dossier-export";
-/** Bump when the file's shape changes; imports refuse versions they don't know. 2 added Find jobs' postings and keys (E14-9), 3 projects (PRO-13) and the job agent (E16), 4 facts (PRO-14, APP-15), 5 publications (#218), the profile photo's theme and application options (#224) and Startups (#222). */
-export const EXPORT_SCHEMA_VERSION = 5;
+/** Bump when the file's shape changes; 7 adds multi-source evidence and canonical role dedupe. */
+export const EXPORT_SCHEMA_VERSION = 7;
 /** The versions imports can read. */
-export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5];
+export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7];
 
 /** The setting that holds the encrypted API key, which only this server can read. */
 const API_KEY_SETTING = "apiKeyEnc";
@@ -296,6 +297,10 @@ const posting = z.object({
   via: text,
   description: text,
   complete: z.boolean(),
+  /** Absent before version 6. */
+  opportunity: opportunityMetadataSchema.nullable().optional(),
+  /** Absent before version 7; null for legacy adapters and X imports. */
+  discoveryKey: z.string().regex(/^[a-f0-9]{64}$/).nullable().default(null),
   savedAt: optionalDate,
   dismissedAt: optionalDate,
   applicationId: text.nullable(),
@@ -318,7 +323,7 @@ const postingSearch = z.object({
 /** An export file as read back (E10-6). */
 export const exportSchema = z.object({
   format: z.literal(EXPORT_FORMAT),
-  schemaVersion: z.literal([1, 2, 3, 4, 5]),
+  schemaVersion: z.literal([1, 2, 3, 4, 5, 6, 7]),
   appVersion: text,
   exportedAt: date,
   profile: z.object({
@@ -445,7 +450,7 @@ export async function buildExport(
       ...(apiKey ? { apiKey } : {}),
       ...(Object.keys(jobSourceKeys).length > 0 ? { jobSourceKeys } : {}),
       applications,
-      postings,
+      postings: postings.map((posting) => ({ ...posting, opportunity: opportunityMetadataSchema.nullable().parse(posting.opportunity) })),
       searches,
       agentCandidates,
       startups,

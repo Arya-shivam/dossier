@@ -241,7 +241,7 @@ export function NewApplication({ aiReady, writeInClaude = false, samplePosting, 
     // Opened now, while the click still counts: a tab opened after waiting is blocked as a pop-up.
     const chat = openPendingTab();
     setStarting(true);
-    const result = toastResult(await handOffToClaude({ posting: draft.posting, postingUrl: draft.postingUrl }));
+    const result = toastResult(await handOffToClaude({ posting: draft.posting, postingUrl: draft.postingUrl, postingId: draft.postingId }));
     setStarting(false);
     if (!result.ok) return void chat?.close();
     sendPendingTab(chat, result.data.url);

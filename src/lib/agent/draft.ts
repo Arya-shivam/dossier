@@ -9,7 +9,7 @@ import { AiError } from "@/lib/ai/errors";
 import { createApplicationFromDocuments, type ApplicationDetails } from "@/lib/application-create";
 import type { Extracted } from "@/lib/application-data";
 import { fullText } from "@/lib/job-search/find";
-import { postingText, type FoundPosting } from "@/lib/job-search/search";
+import { isJobSource, postingText, type FoundPosting } from "@/lib/job-search/search";
 import { readPostingJob } from "@/lib/jobs/read-posting";
 import { cancelJob, defineJob, findUnfinishedJobs, type JobContext } from "@/lib/jobs/runner";
 import { writeDocumentsJob } from "@/lib/jobs/write-documents";
@@ -29,6 +29,7 @@ export const draftJobKey = (candidateId: string) => `agent-candidate:${candidate
 
 /** A candidate in the shape search results have. */
 export function foundFromCandidate(candidate: AgentCandidate): FoundPosting {
+  if (!isJobSource(candidate.source)) throw new Error("Import-only opportunities cannot enter the job agent.");
   return {
     source: candidate.source,
     externalId: candidate.externalId,

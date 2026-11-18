@@ -114,6 +114,7 @@ const schema = z.object({
     }),
   ),
   // Never echo the values: they're API keys.
+  MONID_API_KEY: optional(z.string().trim()),
   DOSSIER_JSEARCH_KEY: optional(z.string()),
   DOSSIER_JSEARCH_HOST: optional(
     z.enum(["openwebninja", "rapidapi"], {

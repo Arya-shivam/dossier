@@ -9,13 +9,14 @@ import { createApplicationFromDocuments } from "@/lib/application-create";
 import { SIGN_OFF_UNIT, unitsSchema, type Extracted, type Match, type Unit } from "@/lib/application-data";
 import { documentLabels } from "@/lib/document-labels";
 import { FRAME_LABELS, isFrameUnit } from "@/lib/letter-frame";
+import { prisma } from "@/lib/prisma";
 import { loadProfile } from "@/lib/profile-data";
 import { loadSettings } from "@/lib/settings-data";
 import { TONES } from "@/lib/tones";
 
-// An application written in Claude chat and saved through the connector
-// (#221, save_application): Claude reads the profile and the posting, writes
-// the tailored resume and cover letter itself, and Dossier keeps them as a
+// An application written by an MCP client and saved through the connector
+// (#221, save_application): the client reads the profile and the posting,
+// writes the tailored resume and cover letter, and Dossier keeps them as a
 // Draft application, as if it had written them. So Dossier needs no AI model
 // of its own for this. The parts are checked like the AI's: roles, projects
 // and degrees must be the profile's, skills its own skills, publications come
@@ -23,7 +24,7 @@ import { TONES } from "@/lib/tones";
 // names and numbers the profile and posting don't back are marked "check this".
 
 /** Shown as what wrote the documents, where Dossier would show a prompt version. */
-export const WRITTEN_IN_CLAUDE = "claude-chat";
+export const WRITTEN_VIA_CONNECTOR = "mcp-client";
 
 export const writtenResumeSchema = z.object({
   summary: z.string().max(2000).describe("2–3 sentences about the candidate as this job would see them"),
@@ -97,8 +98,21 @@ export function letterUnits(letter: z.output<typeof writtenLetterSchema>, signOf
   ]);
 }
 
-/** Saves an application Claude wrote; returns its id and the parts marked "check this". */
+/** Saves an application written by an MCP client; existing posting drafts stay untouched. */
 export async function saveWrittenApplication(input: WrittenApplication): Promise<{ applicationId: string; unverified: { part: string; items: string[] }[] }> {
+  if (input.postingId) {
+    const posting = await prisma.posting.findUnique({
+      where: { id: input.postingId },
+      select: { application: { select: { id: true, documents: { select: { units: true } } } } },
+    });
+    if (posting?.application) {
+      const unverified = posting.application.documents
+        .flatMap((document) => unitsSchema.catch([]).parse(document.units))
+        .filter((unit) => unit.unverified?.length)
+        .map((unit) => ({ part: unit.label, items: unit.unverified! }));
+      return { applicationId: posting.application.id, unverified };
+    }
+  }
   const [profile, settings] = await Promise.all([loadProfile(), loadSettings()]);
   const { details } = input;
   const extracted: Extracted = {
@@ -129,8 +143,8 @@ export async function saveWrittenApplication(input: WrittenApplication): Promise
   }
 
   const applicationId = await createApplicationFromDocuments({
-    reading: { posting: input.posting, extracted, extractedWith: WRITTEN_IN_CLAUDE, matchedWith: WRITTEN_IN_CLAUDE },
-    documents: { resume, resumeWith: WRITTEN_IN_CLAUDE, letter, letterWith: WRITTEN_IN_CLAUDE },
+    reading: { posting: input.posting, extracted, extractedWith: WRITTEN_VIA_CONNECTOR, matchedWith: WRITTEN_VIA_CONNECTOR },
+    documents: { resume, resumeWith: WRITTEN_VIA_CONNECTOR, letter, letterWith: WRITTEN_VIA_CONNECTOR },
     match,
     details: {
       title: details.title?.trim() || [details.role, details.company].filter((part) => part.trim()).join(" · "),

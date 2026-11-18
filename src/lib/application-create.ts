@@ -43,13 +43,13 @@ export type ApplicationReading = {
 /**
  * Who's creating it, and the claim that stops a second click, a retry or a
  * second run from making two applications: the write-documents job for New
- * application, the candidate (DRAFTING → DRAFTED) for the agent. Claude chat
- * saves through the connector (#221), where one call makes one application.
+ * application, the candidate (DRAFTING → DRAFTED) for the agent, or the
+ * persisted posting for a connector draft.
  */
 export type ApplicationClaim =
   | { kind: "manual"; writeJobId: string; readJobId: string; postingId: string | null; startupId?: string | null }
   | { kind: "agent"; candidateId: string; score: number }
-  | { kind: "connector"; postingId: string | null };
+  | { kind: "connector"; postingId: string | null; draftJobId?: string };
 
 export type CreateApplicationInput = {
   reading: ApplicationReading;
@@ -101,6 +101,28 @@ export async function createApplicationFromDocuments({ reading, documents, match
   });
 
   const created = await prisma.$transaction(async (tx) => {
+    if ((claim.kind === "connector" || claim.kind === "manual") && claim.postingId) {
+      // Every saved-posting writer shares this claim, including the UI.
+      // A replay never replaces documents that a person has reviewed.
+      await tx.$queryRaw`SELECT 1 FROM "Posting" WHERE id = ${claim.postingId} FOR UPDATE`;
+      const posting = await tx.posting.findUnique({ where: { id: claim.postingId }, select: { applicationId: true } });
+      if (!posting && claim.kind === "connector") throw new ActionError("That posting is no longer in Dossier.");
+      if (posting?.applicationId) {
+        if (claim.kind === "connector" && claim.draftJobId) await tx.job.update({ where: { id: claim.draftJobId }, data: { applicationId: posting.applicationId } });
+        if (claim.kind === "manual") {
+          await tx.job.updateMany({
+            where: { id: { in: [claim.writeJobId, claim.readJobId] } },
+            data: { key: `${CLAIMED}${posting.applicationId}`, applicationId: posting.applicationId },
+          });
+        }
+        return { id: posting.applicationId, isNew: false };
+      }
+    }
+    if (claim.kind === "connector" && !claim.postingId && claim.draftJobId) {
+      await tx.$queryRaw`SELECT 1 FROM "Job" WHERE id = ${claim.draftJobId} FOR UPDATE`;
+      const job = await tx.job.findUniqueOrThrow({ where: { id: claim.draftJobId }, select: { applicationId: true } });
+      if (job.applicationId) return { id: job.applicationId, isNew: false };
+    }
     if (claim.kind === "manual") {
       // Claim the job first: a second click waits here, then finds it taken.
       const { count } = await tx.job.updateMany({ where: { id: claim.writeJobId, key: null }, data: { key: `${CLAIMED}pending` } });
@@ -176,8 +198,9 @@ export async function createApplicationFromDocuments({ reading, documents, match
       }
     } else if (claim.kind === "agent") {
       await tx.agentCandidate.update({ where: { id: claim.candidateId }, data: { applicationId: application.id } });
-    } else if (claim.postingId) {
-      await tx.posting.updateMany({ where: { id: claim.postingId, applicationId: null }, data: { applicationId: application.id } });
+    } else {
+      if (claim.postingId) await tx.posting.update({ where: { id: claim.postingId }, data: { applicationId: application.id } });
+      if (claim.draftJobId) await tx.job.update({ where: { id: claim.draftJobId }, data: { applicationId: application.id } });
     }
     return { id: application.id, isNew: true };
   });

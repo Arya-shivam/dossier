@@ -1,7 +1,8 @@
 import "server-only";
 
 import type { Posting } from "@/generated/prisma/client";
-import { linkKey, postingKey, type FoundPosting, type JobSource, type PostingState, type ShownPosting } from "@/lib/job-search/search";
+import type { PostingSource } from "@/generated/prisma/enums";
+import { isJobSource, JOB_SOURCES, linkKey, postingKey, type FoundPosting, type PostingState, type ShownPosting } from "@/lib/job-search/search";
 import { stringsOf } from "@/lib/agent/candidates";
 import { prisma } from "@/lib/prisma";
 
@@ -11,7 +12,7 @@ import { prisma } from "@/lib/prisma";
 
 export type { PostingState };
 
-type PostingRef = { source: JobSource; externalId: string };
+type PostingRef = { source: PostingSource; externalId: string };
 
 const whereRef = ({ source, externalId }: PostingRef) => ({ source_externalId: { source, externalId } });
 
@@ -32,6 +33,7 @@ function fieldsOf(found: FoundPosting) {
 
 /** A stored posting in the shape search results have. */
 export function foundFromPosting(posting: Posting): FoundPosting {
+  if (!isJobSource(posting.source)) throw new Error("Imported opportunities are not search results.");
   return {
     source: posting.source,
     externalId: posting.externalId,
@@ -96,7 +98,7 @@ export async function unmarkPosting(ref: PostingRef, mark: "saved" | "dismissed"
 /** The Saved or Dismissed view (E14-7): newest first, with where each stands. */
 export async function listPostings(view: "saved" | "dismissed"): Promise<ShownPosting[]> {
   const rows = await prisma.posting.findMany({
-    where: view === "saved" ? { savedAt: { not: null } } : { dismissedAt: { not: null } },
+    where: { source: { in: [...JOB_SOURCES] }, ...(view === "saved" ? { savedAt: { not: null } } : { dismissedAt: { not: null } }) },
     orderBy: view === "saved" ? { savedAt: "desc" } : { dismissedAt: "desc" },
   });
   const states = await postingStates(rows.map(foundFromPosting));
@@ -109,8 +111,8 @@ export async function listPostings(view: "saved" | "dismissed"): Promise<ShownPo
 /** How many postings are saved and dismissed, for the views' tabs. */
 export async function countPostings(): Promise<{ saved: number; dismissed: number }> {
   const [saved, dismissed] = await Promise.all([
-    prisma.posting.count({ where: { savedAt: { not: null } } }),
-    prisma.posting.count({ where: { dismissedAt: { not: null } } }),
+    prisma.posting.count({ where: { source: { in: [...JOB_SOURCES] }, savedAt: { not: null } } }),
+    prisma.posting.count({ where: { source: { in: [...JOB_SOURCES] }, dismissedAt: { not: null } } }),
   ]);
   return { saved, dismissed };
 }

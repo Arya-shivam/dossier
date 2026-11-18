@@ -1,12 +1,14 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { demoProfile } from "@/lib/demo-profile";
+import { createApplicationFromDocuments } from "@/lib/application-create";
+import { extractedSchema, matchSchema, unitsSchema } from "@/lib/application-data";
 import { saveSettings } from "@/lib/settings-data";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 import { seedBuiltIns } from "../../../prisma/seed/built-ins";
 
-import { saveWrittenApplication, WRITTEN_IN_CLAUDE, type WrittenApplication } from "./write";
+import { saveWrittenApplication, type WrittenApplication } from "./write";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
 vi.mock("@/lib/prisma", async () => {
@@ -64,7 +66,7 @@ beforeEach(async () => {
 });
 afterAll(() => prisma().$disconnect());
 
-describe("an application written in Claude chat (#221)", () => {
+describe("an application written through an MCP client (#221)", () => {
   it("is saved as a Draft with its resume and cover letter, by the profile's own ids", async () => {
     const { applicationId } = await saveWrittenApplication(written());
     const application = await prisma().application.findUniqueOrThrow({
@@ -75,7 +77,6 @@ describe("an application written in Claude chat (#221)", () => {
 
     const resume = application.documents.find((document) => document.kind === "RESUME")!;
     const units = resume.units as { id: string; text: string }[];
-    expect(resume.writtenWith).toBe(WRITTEN_IN_CLAUDE);
     expect(units.find((unit) => unit.id === `experience:${role.id}`)?.text).toBe("Led the redesign of the payments flow");
     // Only the profile's own roles and skills, and its publications word for word.
     expect(units.some((unit) => unit.id === "experience:made-up")).toBe(false);
@@ -101,5 +102,55 @@ describe("an application written in Claude chat (#221)", () => {
     const posting = await prisma().posting.create({ data: { source: "JSEARCH", externalId: "acme-1", title: "Designer", company: "Acme", url: "https://jobs.example/acme-design" } });
     const { applicationId } = await saveWrittenApplication(written({ postingId: posting.id }));
     expect((await prisma().posting.findUniqueOrThrow({ where: { id: posting.id } })).applicationId).toBe(applicationId);
+  });
+
+  it("returns one application for concurrent saves of a posting, preserving later human edits", async () => {
+    const posting = await prisma().posting.create({
+      data: { source: "X", externalId: "123:product-designer", title: "Product Designer", company: "Acme", description: "Acme is hiring a product designer." },
+    });
+    const input = written({ postingId: posting.id });
+    const before = await prisma().application.count();
+    const results = await Promise.all([saveWrittenApplication(input), saveWrittenApplication(input), saveWrittenApplication(input)]);
+    const id = results[0].applicationId;
+    expect(results.map((result) => result.applicationId)).toEqual([id, id, id]);
+    expect(await prisma().application.count()).toBe(before + 1);
+    const application = await prisma().application.findUniqueOrThrow({ where: { id }, include: { documents: true, messages: true } });
+    const resume = application.documents.find((document) => document.kind === "RESUME")!;
+    const editedUnits = [{ id: "summary", label: "Summary", text: "Human-reviewed summary." }];
+    await prisma().document.update({ where: { id: resume.id }, data: { units: editedUnits } });
+    await prisma().application.update({ where: { id }, data: { title: "Reviewed title", status: "INTERVIEW" } });
+    expect((await saveWrittenApplication(written({ postingId: posting.id, details: { ...input.details, company: "Overwrite attempt" }, note: "Do not add a new fact" }))).applicationId).toBe(id);
+    expect(await prisma().application.findUniqueOrThrow({ where: { id } })).toMatchObject({ title: "Reviewed title", company: "Acme", status: "INTERVIEW" });
+    expect((await prisma().document.findUniqueOrThrow({ where: { id: resume.id } })).units).toEqual(editedUnits);
+    expect(await prisma().chatMessage.count({ where: { applicationId: id } })).toBe(application.messages.length);
+    expect(await prisma().fact.count({ where: { applicationId: id } })).toBe(0);
+    expect(await prisma().application.count()).toBe(before + 1);
+  });
+
+  it("reattaches a UI creation attempt to the application already saved by a connector", async () => {
+    const posting = await prisma().posting.create({ data: { source: "X", externalId: "456:designer" } });
+    const input = written({ postingId: posting.id });
+    const saved = await saveWrittenApplication(input);
+    const application = await prisma().application.findUniqueOrThrow({ where: { id: saved.applicationId }, include: { documents: true } });
+    await prisma().job.createMany({ data: [
+      { id: "claim-read", type: "read-posting", input: {} },
+      { id: "claim-write", type: "write-documents", input: {} },
+    ] });
+    const id = await createApplicationFromDocuments({
+      reading: { posting: input.posting, extracted: extractedSchema.parse(application.extracted), extractedWith: "test", matchedWith: "test" },
+      documents: {
+        resume: unitsSchema.parse(application.documents.find((document) => document.kind === "RESUME")!.units),
+        letter: unitsSchema.parse(application.documents.find((document) => document.kind === "COVER_LETTER")!.units),
+        resumeWith: "test", letterWith: "test",
+      },
+      match: matchSchema.parse(application.match),
+      details: { title: "Should not replace", company: "Acme", role: "Designer", location: "", mode: "", salary: "", deadline: "" },
+      postingUrl: input.postingUrl, tone: application.tone, note: "",
+      claim: { kind: "manual", postingId: posting.id, readJobId: "claim-read", writeJobId: "claim-write" },
+    });
+    expect(id).toBe(saved.applicationId);
+    expect(await prisma().application.count()).toBe(1);
+    expect((await prisma().application.findUniqueOrThrow({ where: { id } })).title).not.toBe("Should not replace");
+    expect((await prisma().job.findUniqueOrThrow({ where: { id: "claim-write" } })).applicationId).toBe(id);
   });
 });

@@ -11,6 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { userTimeZone } from "@/lib/time-zone";
 
 import { JobsScreen } from "./jobs-screen";
+import { MonidJobsScreen } from "./monid-jobs-screen";
 
 export const metadata: Metadata = { title: "Find jobs" };
 
@@ -22,12 +23,13 @@ export const metadata: Metadata = { title: "Find jobs" };
  * the URL (?q=…) only fills in the form.
  */
 export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
+  const config = await loadJobSearchConfig();
   const params = await searchParams;
   const view = viewFromParams(params);
   const typed = queryFromParams(params);
   const searchId = typeof params.search === "string" ? params.search : undefined;
-  const [config, timeZone, postingCounts, searches, scoreInClaude] = await Promise.all([
-    loadJobSearchConfig(),
+  if (config.monidSelected && view === "search" && !searchId) return <MonidJobsScreen configured={config.monid.keyState === "env"} />;
+  const [timeZone, postingCounts, searches, scoreInClaude] = await Promise.all([
     userTimeZone(),
     countPostings(),
     countSearches(),

@@ -6,6 +6,7 @@ import { useId } from "react";
 import { FactList } from "@/components/fact-list";
 import { MatchRows } from "@/components/match-rows";
 import type { Match, Requirement } from "@/lib/application-data";
+import type { OpportunityMetadata } from "@/lib/opportunities";
 import type { FactItem } from "@/lib/profile";
 
 import { sectionHref } from "../../profile/sections";
@@ -17,6 +18,8 @@ export type PostingData = {
   url: string;
   /** When it was pasted, e.g. "27 Sep". */
   pasted: string;
+  /** Captured source evidence and manual submission destinations from the linked Posting. */
+  opportunity?: OpportunityMetadata | null;
 };
 
 /** "jobs.ledgerly.com/senior-designer" for a link, without the scheme. */
@@ -97,12 +100,13 @@ export function PostingTab({
             </>
           )}
         </span>
-        <span>Pasted {posting.pasted}</span>
+        <span>{posting.opportunity ? `Captured ${posting.opportunity.capturedAt.slice(0, 10)}` : `Pasted ${posting.pasted}`}</span>
       </div>
       <div className="flex w-full max-w-[640px] flex-col gap-[22px] rounded-panel border border-line-card bg-card px-[30px] py-7">
         {match && match.items.length > 0 && <MatchRows match={match} requirements={requirements} onAddSkill={onAddSkill} />}
         <div className={match && match.items.length > 0 ? "flex flex-col gap-2.5 border-t border-line pt-5" : "flex flex-col gap-2.5"}>
-          <h2 className="text-[15px] font-medium">Original posting</h2>
+          <h2 className="text-[15px] font-medium">{posting.opportunity?.version === 2 && posting.opportunity.evidenceKind === "search-result" ? "Indexed snippet · partial evidence" : posting.opportunity ? "Captured posting snapshot" : "Original posting"}</h2>
+          {posting.opportunity && <p className="text-sm text-muted">{posting.opportunity.version === 2 && posting.opportunity.evidenceKind === "search-result" ? "Partial indexed evidence, not a full job description or live vacancy check." : "Saved evidence, not a live vacancy check."} Matched skills: {posting.opportunity.matchedSkills.join(", ") || "None recorded"}.</p>}
           {posting.text.trim() ? (
             <p className="text-sm leading-[1.65] whitespace-pre-wrap text-document">{posting.text}</p>
           ) : (

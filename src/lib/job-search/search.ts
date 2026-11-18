@@ -13,7 +13,12 @@ import { countryCodeFor } from "./countries";
 
 /** The job sources Dossier can search (E14-1 to E14-3), in the order Settings lists them; one is chosen there. */
 export const JOB_SOURCES = [PostingSource.JSEARCH, PostingSource.ADZUNA, PostingSource.ARBEITSAGENTUR] as const;
-export type JobSource = PostingSource;
+export type JobSource = (typeof JOB_SOURCES)[number];
+
+/** Import-only sources deliberately cannot enter the search adapter registry. */
+export function isJobSource(source: string): source is JobSource {
+  return JOB_SOURCES.some((candidate) => candidate === source);
+}
 
 /** Where a JSearch key comes from: OpenWeb Ninja directly, or the RapidAPI marketplace. */
 export const JSEARCH_HOSTS = ["openwebninja", "rapidapi"] as const;
@@ -138,7 +143,7 @@ export function describeSearch(query: SearchQuery, countryName: string): string 
 }
 
 /** Identifies a posting across searches. */
-export const postingKey = (posting: { source: JobSource; externalId: string }) => `${posting.source}:${posting.externalId}`;
+export const postingKey = (posting: { source: PostingSource; externalId: string }) => `${posting.source}:${posting.externalId}`;
 
 /** A link from a source, kept only when it's a web address, so it can't run script as an href. */
 export function safeLink(value: string | null | undefined): string {

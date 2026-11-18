@@ -55,17 +55,17 @@ export async function handOffFoundPosting(posting: FoundPosting, kind: Handoff):
 }
 
 /** For a posting pasted into New application: keeps its text for Claude to read, and gives the chat to open. */
-export async function handOffPastedPosting({ text, url }: { text: string; url: string }, now = new Date()): Promise<string> {
+export async function handOffPastedPosting({ text, url, postingId }: { text: string; url: string; postingId?: string }, now = new Date()): Promise<string> {
   const paste = await prisma.claudePaste.create({
-    data: { text, url, expiresAt: new Date(now.getTime() + PASTE_DAYS * 24 * 60 * 60 * 1000) },
+    data: { text, url, postingId, expiresAt: new Date(now.getTime() + PASTE_DAYS * 24 * 60 * 60 * 1000) },
     select: { id: true },
   });
   return claudeChatUrl(promptFor("write", `with paste_id "${paste.id}"`, ""));
 }
 
 /** A pasted posting kept for Claude, or null once it's gone or expired. */
-export async function readPastedPosting(id: string, now = new Date()): Promise<{ text: string; url: string } | null> {
+export async function readPastedPosting(id: string, now = new Date()): Promise<{ text: string; url: string; postingId?: string } | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const paste = await prisma.claudePaste.findUnique({ where: { id }, select: { text: true, url: true, expiresAt: true } });
-  return paste && paste.expiresAt > now ? { text: paste.text, url: paste.url } : null;
+  const paste = await prisma.claudePaste.findUnique({ where: { id }, select: { text: true, url: true, postingId: true, expiresAt: true } });
+  return paste && paste.expiresAt > now ? { text: paste.text, url: paste.url, ...(paste.postingId ? { postingId: paste.postingId } : {}) } : null;
 }

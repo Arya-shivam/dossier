@@ -6,6 +6,7 @@ import { createTestClient, resetDatabase } from "@/test/db";
 import { seedBuiltIns } from "../../../prisma/seed/built-ins";
 
 import { connectorDraftJob } from "./draft";
+import { saveWrittenApplication, writtenDetailsSchema, writtenLetterSchema, writtenResumeSchema } from "./write";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
 vi.mock("@/lib/prisma", async () => {
@@ -78,5 +79,50 @@ describe("a draft asked for from Claude chat (#221)", () => {
     // A retry finds the application it made rather than making a second.
     expect(await connectorDraftJob.run(input, context)).toEqual({ applicationId });
     expect(await prisma().application.count()).toBe(1);
+  });
+
+  it("shares one atomic posting claim between Dossier drafting and client-written applications", async () => {
+    const posting = await prisma().posting.create({
+      data: { source: "X", externalId: "123:designer", title: "Product Designer", description: "Product Designer at Acme." },
+    });
+    const jobs = await Promise.all([
+      prisma().job.create({ data: { type: "connector-draft", status: "RUNNING", input: {} } }),
+      prisma().job.create({ data: { type: "connector-draft", status: "RUNNING", input: {} } }),
+    ]);
+    const input = { posting: posting.description, postingUrl: "https://x.com/acme/status/123", note: "", postingId: posting.id };
+    const context = (id: string) => ({ id, step: async () => {}, signal: new AbortController().signal });
+    const results = await Promise.all([
+      connectorDraftJob.run(input, context(jobs[0].id)),
+      connectorDraftJob.run(input, context(jobs[1].id)),
+      saveWrittenApplication({
+        ...input,
+        details: writtenDetailsSchema.parse({ company: "Acme", role: "Product Designer" }),
+        resume: writtenResumeSchema.parse({ summary: "Product designer.", roles: [], skills: [] }),
+        letter: writtenLetterSchema.parse({ paragraphs: [{ text: "I'd like to help Acme." }] }),
+        match: [],
+      }),
+    ]);
+    const id = results[0].applicationId;
+    expect(results.map((result) => result.applicationId)).toEqual([id, id, id]);
+    expect(await prisma().application.count()).toBe(1);
+    expect(await prisma().job.findMany({ where: { id: { in: jobs.map((job) => job.id) } }, select: { applicationId: true } })).toEqual([
+      { applicationId: id },
+      { applicationId: id },
+    ]);
+    await prisma().application.update({ where: { id }, data: { title: "Reviewed draft", status: "SENT" } });
+    expect(await connectorDraftJob.run(input, context(jobs[0].id))).toEqual({ applicationId: id });
+    expect(await prisma().application.findUniqueOrThrow({ where: { id } })).toMatchObject({ title: "Reviewed draft", status: "SENT" });
+  });
+
+  it("retries a raw-paste job without creating another application", async () => {
+    const job = await prisma().job.create({ data: { type: "connector-draft", status: "RUNNING", key: "connector-draft:raw-snapshot", input: {} } });
+    const context = { id: job.id, step: async () => {}, signal: new AbortController().signal };
+    const input = { posting: "Product Designer at Acme.", postingUrl: "", note: "", postingId: null };
+    const first = await connectorDraftJob.run(input, context);
+    await prisma().application.update({ where: { id: first.applicationId }, data: { title: "Reviewed raw draft" } });
+    expect(await connectorDraftJob.run(input, context)).toEqual(first);
+    expect(await prisma().application.count()).toBe(1);
+    expect(await prisma().application.findUniqueOrThrow({ where: { id: first.applicationId } })).toMatchObject({ title: "Reviewed raw draft", status: "DRAFT" });
+    expect((await prisma().job.findUniqueOrThrow({ where: { id: job.id } })).applicationId).toBe(first.applicationId);
   });
 });

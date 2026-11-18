@@ -147,7 +147,7 @@ export const settingsSchema = z.object({
   // Job search (E14-4). Null means "not set in the app": DOSSIER_JOBS_SOURCE
   // decides. "OFF" is a choice. Each source keeps its own key, encrypted
   // like the AI key, so switching back and forth loses nothing.
-  jobSource: z.enum([...JOB_SOURCES, "OFF"]).nullable().catch(null),
+  jobSource: z.enum([...JOB_SOURCES, "MONID", "OFF"]).nullable().catch(null),
   jsearchKeyEnc: z.string().nullable().catch(null),
   /** Where the JSearch key is from: OpenWeb Ninja, or the RapidAPI marketplace. */
   jsearchHost: z.enum(JSEARCH_HOSTS).catch("openwebninja"),

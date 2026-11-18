@@ -14,6 +14,8 @@ import { emailJobKey } from "@/lib/jobs/write-email";
 import { googleConnection } from "@/lib/google/account";
 import { pullInterviewEvents } from "@/lib/google/availability";
 import { loadConversation } from "@/lib/google/inbox-data";
+import { parseOpportunityMetadata } from "@/lib/opportunities";
+import { prisma } from "@/lib/prisma";
 import { refineSuggestions } from "@/lib/refine-suggestions";
 import { loadThemes } from "@/lib/theme-data";
 import { userTimeZone } from "@/lib/time-zone";
@@ -52,6 +54,13 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       loadConversation(id),
       loadThemes(),
     ]);
+
+  // Posting owns the durable link: the application has no posting foreign key.
+  const externalPosting = await prisma.posting.findFirst({
+    where: { applicationId: id, source: { in: ["X", "DISCOVERY"] } },
+    select: { opportunity: true, description: true },
+  });
+  const opportunity = parseOpportunityMetadata(externalPosting?.opportunity);
 
   const match = readJson(matchSchema, application.match);
   const messages = application.messages
@@ -95,10 +104,11 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       }}
       timeZone={timeZone}
       posting={{
-        text: application.postingText,
+        text: opportunity && externalPosting ? externalPosting.description : application.postingText,
         // New applications only keep web links, but an imported file could carry any URL (E11-5).
-        url: /^https?:\/\//i.test(application.postingUrl) ? application.postingUrl : "",
+        url: opportunity?.sourceUrl ?? (/^https?:\/\//i.test(application.postingUrl) ? application.postingUrl : ""),
         pasted: formatShortDate(application.createdAt),
+        opportunity,
       }}
       match={match}
       requirements={extracted?.requirements ?? []}

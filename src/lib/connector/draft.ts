@@ -7,9 +7,10 @@ import type { Extracted } from "@/lib/application-data";
 import { readPostingJob } from "@/lib/jobs/read-posting";
 import { defineJob } from "@/lib/jobs/runner";
 import { writeDocumentsJob } from "@/lib/jobs/write-documents";
+import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
 
-// A draft application asked for from Claude chat (#221, draft_application),
+// A draft application asked for through an MCP client (#221, draft_application),
 // written by Dossier's own AI model: read the posting, write the resume and
 // cover letter, and create a Draft application, the way New application does
 // it, in one go. Nothing is sent.
@@ -39,6 +40,13 @@ export const connectorDraftJob = defineJob({
   }),
   result: z.object({ applicationId: z.string().min(1) }),
   async run({ posting, postingUrl, note, postingId }, context) {
+    if (postingId) {
+      const existing = await prisma.posting.findUnique({ where: { id: postingId }, select: { applicationId: true } });
+      if (existing?.applicationId) {
+        await prisma.job.update({ where: { id: context.id }, data: { applicationId: existing.applicationId } });
+        return { applicationId: existing.applicationId };
+      }
+    }
     const reading = await readPostingJob.run({ posting }, context);
     const settings = await loadSettings();
     const documents = await writeDocumentsJob.run(
@@ -53,8 +61,8 @@ export const connectorDraftJob = defineJob({
       postingUrl,
       tone: settings.defaultTone,
       note,
-      // This job claims it, as New application's write job does, so a retry can't make two.
-      claim: { kind: "manual", writeJobId: context.id, readJobId: context.id, postingId },
+      // Both saved postings and raw-paste jobs have atomic connector claims.
+      claim: { kind: "connector", postingId, draftJobId: context.id },
     });
     return { applicationId };
   },

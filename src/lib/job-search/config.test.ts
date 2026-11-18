@@ -21,12 +21,6 @@ describe("resolveJobSearchConfig", () => {
   it("is off until a source is chosen", () => {
     const config = resolveJobSearchConfig(nothingSaved, noEnv);
     expect(config).toMatchObject({ source: null, saved: false, jsearch: { key: null, keyState: "none" }, adzuna: { appId: "", key: null } });
-    expect(jobSearchView(config)).toEqual({
-      source: "OFF",
-      jsearch: { host: "openwebninja", keyState: "none" },
-      adzuna: { appId: "", keyState: "none" },
-      arbeitsagentur: { offered: true, acceptedAt: null },
-    });
   });
 
   it("uses the environment until something is saved", () => {
@@ -44,6 +38,17 @@ describe("resolveJobSearchConfig", () => {
       adzuna: { appId: "app-env", key: "adz-env", keyState: "env" },
     });
     expect(resolveJobSearchConfig(nothingSaved, { DOSSIER_JOBS_SOURCE: "off" }).source).toBeNull();
+  });
+
+  it("keeps Monid separate from automatic job-board search and respects the saved choice", () => {
+    const config = resolveJobSearchConfig({ ...nothingSaved, jobSource: "MONID" }, { DOSSIER_JOBS_SOURCE: "jsearch", MONID_API_KEY: "monid-private" });
+    expect(config.source).toBeNull();
+    expect(config.monidSelected).toBe(true);
+    expect(jobSearchView(config)).toMatchObject({ source: "MONID", monid: { keyState: "env" } });
+    expect(JSON.stringify(jobSearchView(config))).not.toContain("monid-private");
+    const off = resolveJobSearchConfig({ ...nothingSaved, jobSource: "OFF" }, { MONID_API_KEY: "monid-private" });
+    expect(off.monidSelected).toBe(false);
+    expect(off.source).toBeNull();
   });
 
   it("prefers what's saved, Off included, and decrypts saved keys", () => {

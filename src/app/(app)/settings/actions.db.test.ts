@@ -10,6 +10,7 @@ import { seedBuiltIns } from "../../../../prisma/seed/built-ins";
 import { json, stubFetch } from "@/lib/ai/test-http";
 import { decryptSecret, JOB_SOURCE_KEY } from "@/lib/secrets";
 import { clearJobSearchCache } from "@/lib/job-search/cache";
+import { credentialsFor, loadJobSearchConfig } from "@/lib/job-search/config";
 import { jsearchV2LastPage } from "@/test/job-search-fixtures";
 
 import {
@@ -151,19 +152,18 @@ describe("addDocumentLanguage (E10-3)", () => {
 });
 
 describe("job search settings (E14-4)", () => {
-  it("saves the source, Off included, and says what the section shows", async () => {
-    expect(await saveJobSource({ source: "JSEARCH" })).toEqual({
-      ok: true,
-      data: {
-        source: "JSEARCH",
-        jsearch: { host: "openwebninja", keyState: "none" },
-        adzuna: { appId: "", keyState: "none" },
-        arbeitsagentur: { offered: true, acceptedAt: null },
-      },
-    });
+  it("switches to manual Monid discovery without discarding job-board credentials, and honors Off", async () => {
+    await saveJobSourceKey({ source: "JSEARCH", change: { action: "set", value: "existing-board-key" } });
+    await saveJobSource({ source: "JSEARCH" });
+    await saveJobSource({ source: "MONID" });
+    const monid = await loadJobSearchConfig();
+    expect(monid.monidSelected).toBe(true);
+    expect(monid.source).toBeNull();
+    expect(credentialsFor(monid, "JSEARCH")).toMatchObject({ key: "existing-board-key" });
     await saveJobSource({ source: "OFF" });
-    expect((await settings()).jobSource).toBe("OFF");
-    expect(await saveJobSource({ source: "LINKEDIN" as never })).toMatchObject({ ok: false });
+    const off = await loadJobSearchConfig();
+    expect(off.monidSelected).toBe(false);
+    expect(off.source).toBeNull();
   });
 
   it("saves the Bundesagentur für Arbeit only with its note accepted (#223)", async () => {

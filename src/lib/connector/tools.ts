@@ -1,9 +1,11 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
-import { ApplicationStatus, DocumentKind } from "@/generated/prisma/enums";
+import { ApplicationStatus, DocumentKind, PostingSource as PostingSourceKind } from "@/generated/prisma/enums";
 import { approveCandidate } from "@/lib/agent/draft";
 import { isAiUsable } from "@/lib/ai/config";
 import { profileForPrompt } from "@/lib/ai/tasks/prompt-parts";
@@ -15,6 +17,8 @@ import { fullText } from "@/lib/job-search/find";
 import { DEFAULT_RADIUS_KM, foundPostingSchema, POSTED_WITHIN, postingText, RADII_KM, type FoundPosting, type PostedWithin, type SearchQuery, type ShownPosting } from "@/lib/job-search/search";
 import { getJob, startJob } from "@/lib/jobs/runner";
 import { withoutPrivateParts } from "@/lib/letter-frame";
+import { externalPostingInputSchema, parseOpportunityMetadata } from "@/lib/opportunities";
+import { listExternalOpportunities, saveExternalPosting } from "@/lib/opportunities-data";
 import { fetchPosting } from "@/lib/posting-fetch";
 import { saveScore } from "@/lib/posting-scores";
 import { loadSearch, runSearch, showMoreFor } from "@/lib/posting-searches";
@@ -27,21 +31,21 @@ import { appVersion } from "@/lib/version";
 
 import { connectorDraftJob } from "./draft";
 import { readPastedPosting } from "./handoff";
-import { saveWrittenApplication, WRITTEN_IN_CLAUDE, writtenDetailsSchema, writtenLetterSchema, writtenMatchSchema, writtenResumeSchema } from "./write";
+import { saveWrittenApplication, WRITTEN_VIA_CONNECTOR, writtenDetailsSchema, writtenLetterSchema, writtenMatchSchema, writtenResumeSchema } from "./write";
 
-// The Claude connector's tools (#221, src/app/api/mcp), adapted from Anirudh
+// The MCP connector's tools (#221, src/app/api/mcp), adapted from Anirudh
 // Sharma's fork of Dossier: search for jobs, read the profile and the
 // applications, save applications and fit scores, and move applications
 // along. Like the AI features, they never send anything, and no tool
 // deletes or archives. Contact details, private notes and the letter's
-// sender and signature stay out of what Claude is given.
+// sender and signature stay out of what the client is given.
 
 const text = (value: unknown): CallToolResult => ({ content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }] });
 const failure = (message: string): CallToolResult => ({ content: [{ type: "text", text: message }], isError: true });
 
 const POSTED = POSTED_WITHIN.map((option) => option.value) as [PostedWithin, ...PostedWithin[]];
 
-/** A posting as Claude sees it in a list: numbered, without its whole text. */
+/** A posting as the client sees it in a list: numbered, without its whole text. */
 function postingLine(posting: ShownPosting | FoundPosting, number: number) {
   const state = "state" in posting ? posting.state : null;
   return {
@@ -88,6 +92,14 @@ async function resolvePosting(source: PostingSource): Promise<ResolvedPosting | 
   if (source.posting_id) {
     const row = await prisma.posting.findUnique({ where: { id: source.posting_id } });
     if (!row) return { error: "That posting is no longer in Dossier. Open it again from Find jobs." };
+    if (row.source === PostingSourceKind.X || row.source === PostingSourceKind.DISCOVERY) {
+      if (!row.description.trim()) return { error: "That saved posting has no text to write from." };
+      const opportunity = parseOpportunityMetadata(row.opportunity);
+      const text = opportunity?.version === 2 && opportunity.evidenceKind === "search-result"
+        ? `Indexed search-result snippet (partial evidence, not a verified full job description):\n${row.description}`
+        : row.description;
+      return { text, url: row.url, postingId: row.id, title: row.title, company: row.company, place: row.place };
+    }
     const found = foundFromPosting(row);
     const description = found.complete ? found.description : ((await fullText(found)) ?? found.description);
     if (!description.trim()) return { error: "That posting has no text to write from. Give its link as posting_url instead." };
@@ -96,7 +108,7 @@ async function resolvePosting(source: PostingSource): Promise<ResolvedPosting | 
   if (source.paste_id) {
     const pasted = await readPastedPosting(source.paste_id);
     if (!pasted) return { error: "That pasted posting is no longer kept. Paste it into New application again, or here as posting_text." };
-    return { text: pasted.text, url: pasted.url, postingId: null };
+    return { text: pasted.text, url: pasted.url, postingId: pasted.postingId ?? null };
   }
   if (source.search_id) {
     const search = await prisma.postingSearch.findUnique({ where: { id: source.search_id }, select: { postings: true } });
@@ -114,12 +126,13 @@ async function resolvePosting(source: PostingSource): Promise<ResolvedPosting | 
       place: found.place,
     };
   }
+  // Supplied text is the evidence; a URL alongside it is attribution, not a fetch request.
+  if (source.posting_text?.trim()) return { text: source.posting_text.trim(), url: source.posting_url ?? "", postingId: null };
   if (source.posting_url) {
     const fetched = await fetchPosting(source.posting_url);
     if (!fetched.ok) return { error: `${fetched.error} Paste the posting's text as posting_text instead.` };
     return { text: fetched.text, url: fetched.url, postingId: null };
   }
-  if (source.posting_text?.trim()) return { text: source.posting_text.trim(), url: "", postingId: null };
   return { error: "Give posting_id, paste_id, search_id and number, posting_url, or posting_text." };
 }
 
@@ -133,6 +146,8 @@ export function createDossierServer(origin: string): McpServer {
         "Dossier is the user's own job search app: one profile, tailored resumes and cover letters, and every application tracked. " +
         "Search jobs with search_jobs (in the profile's city and country unless the user says otherwise), " +
         "and when the user wants to know which fit best, score them against the profile and save the scores with save_job_scores. " +
+        "Save public X hiring-post snapshots with save_posting and read the saved shortlist with list_opportunities. " +
+        "Discovery happens outside Dossier; saving never fetches the source or applies for a role. Draft only the opportunities the user selects. " +
         "To draft an application, you write it yourself: call get_profile and get_posting, write a tailored resume and cover letter " +
         "from facts in the profile only (never invent experience, employers, numbers or degrees; say what's missing instead), " +
         "show the user a short summary, then save it with save_application. Read or update applications with the other tools. " +
@@ -197,6 +212,53 @@ export function createDossierServer(origin: string): McpServer {
   );
 
   server.registerTool(
+    "save_posting",
+    {
+      title: "Save an external hiring opportunity",
+      description:
+        "Saves the supplied text of a public X hiring post as a manual opportunity, with its source permalink and application targets. " +
+        "Use a stable post_id and deterministic role_key for each advertised role; repeated imports keep the same posting. " +
+        "Supply only this role's skills, not skills for other roles in the same post. Categories are lexical skill matches, not semantic fit judgments. " +
+        "No page is fetched, application drafted, message sent or status changed.",
+      inputSchema: externalPostingInputSchema,
+      annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (input) => {
+      const saved = await saveExternalPosting(input);
+      return text({
+        posting_id: saved.postingId,
+        application_id: saved.applicationId,
+        category: saved.category,
+        matched_skills: saved.matchedSkills,
+        submission_mode: "manual",
+        link: linkTo("/jobs/opportunities"),
+      });
+    },
+  );
+
+  server.registerTool(
+    "list_opportunities",
+    {
+      title: "List saved external opportunities",
+      description: "The saved, non-dismissed hiring opportunities from all discovery sources, including attributed evidence, partial-snippet markers, manual application targets and any linked draft. Nothing is fetched or changed.",
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () =>
+      text({
+        opportunities: (await listExternalOpportunities()).map((row) => ({
+          posting_id: row.id,
+          title: row.title,
+          company: row.company,
+          location: row.place,
+          posting_text: row.description,
+          application_id: row.applicationId,
+          opportunity: row.opportunity,
+        })),
+        link: linkTo("/jobs/opportunities"),
+      }),
+  );
+
+  server.registerTool(
     "more_jobs",
     {
       title: "Show more jobs",
@@ -254,13 +316,15 @@ export function createDossierServer(origin: string): McpServer {
       const missing: (number | string)[] = [];
       for (const entry of scores) {
         const row = entry.posting_id ? await prisma.posting.findUnique({ where: { id: entry.posting_id } }) : null;
-        const posting = row ? foundFromPosting(row) : entry.number ? kept[entry.number - 1] : undefined;
+        const posting = row
+          ? row.source === PostingSourceKind.X || row.source === PostingSourceKind.DISCOVERY ? undefined : foundFromPosting(row)
+          : entry.number ? kept[entry.number - 1] : undefined;
         if (!posting) {
           missing.push(entry.posting_id ?? entry.number ?? "?");
           continue;
         }
         const fit = scoreFrom({ score: entry.score, reasons: entry.reasons, redFlags: entry.red_flags });
-        await saveScore(posting, fit, WRITTEN_IN_CLAUDE);
+        await saveScore(posting, fit, WRITTEN_VIA_CONNECTOR);
         saved.push({ number: entry.number, posting_id: entry.posting_id, title: posting.title, score: fit.score, band: fitBand(fit.score) });
       }
       return text({ saved, not_found: missing.length > 0 ? missing : undefined, link: linkTo(search_id ? `/jobs?search=${search_id}` : "/jobs?view=saved") });
@@ -355,13 +419,7 @@ export function createDossierServer(origin: string): McpServer {
       title: "Read a posting",
       description:
         "The whole text of a job posting, from a search (search_id and number), one Dossier handed over (posting_id or paste_id) or a link (posting_url), to write an application from or score.",
-      inputSchema: z.object({
-        posting_id: postingSource.posting_id,
-        paste_id: postingSource.paste_id,
-        search_id: postingSource.search_id,
-        number: postingSource.number,
-        posting_url: postingSource.posting_url,
-      }),
+      inputSchema: z.object(postingSource),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (input) => {
@@ -378,7 +436,7 @@ export function createDossierServer(origin: string): McpServer {
       description:
         "Saves a tailored resume and cover letter you wrote as a Draft application in Dossier, where the user can review, edit and download them as PDFs. " +
         "Give the posting (posting_id or paste_id when Dossier handed it over, search_id and number, posting_url or posting_text), its details, the resume (by the ids from get_profile) and the letter. " +
-        "Only use facts from the profile. Nothing is sent.",
+        "Only use facts from the profile. Repeating a saved posting returns its existing application without overwriting edits. Nothing is sent.",
       inputSchema: z.object({
         ...postingSource,
         details: writtenDetailsSchema,
@@ -402,9 +460,10 @@ export function createDossierServer(origin: string): McpServer {
         match,
         note: note ?? "",
       });
+      const application = await prisma.application.findUniqueOrThrow({ where: { id: saved.applicationId }, select: { status: true } });
       return text({
         application_id: saved.applicationId,
-        status: "Draft",
+        status: statusInfo(application.status).label,
         link: linkTo(`/applications/${saved.applicationId}`),
         check_these: saved.unverified.length > 0 ? saved.unverified : undefined,
         next: saved.unverified.length > 0 ? "Dossier marked names or numbers it couldn't find in the profile or posting; tell the user to check them." : undefined,
@@ -423,12 +482,27 @@ export function createDossierServer(origin: string): McpServer {
       annotations: { readOnlyHint: false, openWorldHint: true },
     },
     async ({ note, ...source }) => {
+      const posting = await resolvePosting(source);
+      if ("error" in posting) return failure(posting.error);
+      if (posting.postingId) {
+        const existing = await prisma.posting.findUnique({ where: { id: posting.postingId }, select: { applicationId: true } });
+        if (existing?.applicationId) return text({ application_id: existing.applicationId, status: "done", link: linkTo(`/applications/${existing.applicationId}`) });
+      }
       if (!(await isAiUsable())) {
         return failure("Dossier has no AI model of its own set up. Write the application yourself: get_profile, get_posting, then save_application.");
       }
-      const posting = await resolvePosting(source);
-      if ("error" in posting) return failure(posting.error);
-      const jobId = await startJob(connectorDraftJob, { posting: posting.text.slice(0, 100_000), postingUrl: posting.url.slice(0, 2000), note: note ?? "", postingId: posting.postingId });
+      const key = `connector-draft:${posting.postingId ?? createHash("sha256").update(JSON.stringify([posting.text, posting.url])).digest("hex")}`;
+      const jobId = await prisma.$transaction(async (tx) => {
+        // A key also covers raw pasted snapshots, which have no Posting row to lock.
+        await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+        const existing = await tx.job.findFirst({ where: { type: connectorDraftJob.type, key, status: { in: ["QUEUED", "RUNNING", "DONE"] } }, orderBy: { createdAt: "desc" }, select: { id: true } });
+        if (existing) return existing.id;
+        return startJob(
+          connectorDraftJob,
+          { posting: posting.text.slice(0, 100_000), postingUrl: posting.url.slice(0, 2000), note: note ?? "", postingId: posting.postingId },
+          { key },
+        );
+      });
       return text({ draft_id: jobId, status: "started", next: "Call check_draft with this draft_id in a minute or so." });
     },
   );

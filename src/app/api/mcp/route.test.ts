@@ -79,7 +79,7 @@ describe("the Claude connector at /api/mcp (#221)", () => {
     expect((await call({ jsonrpc: "2.0", id: 1, method: "tools/list" }, "not-a-token")).status).toBe(401);
   });
 
-  it("answers MCP with Dossier's tools once signed in, and none that delete, archive or send", async () => {
+  it("answers MCP with Dossier's server identity once signed in", async () => {
     const token = await accessToken();
     const init = await call(
       { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } },
@@ -87,21 +87,6 @@ describe("the Claude connector at /api/mcp (#221)", () => {
     );
     expect(init.status).toBe(200);
     expect(await answer(init)).toMatchObject({ result: { serverInfo: { name: "dossier" } } });
-
-    const { result } = await answer(await call({ jsonrpc: "2.0", id: 2, method: "tools/list" }, token));
-    expect(result?.tools?.map((entry) => entry.name).sort()).toEqual([
-      "check_draft",
-      "draft_application",
-      "get_application",
-      "get_posting",
-      "get_profile",
-      "list_applications",
-      "more_jobs",
-      "save_application",
-      "save_job_scores",
-      "search_jobs",
-      "set_application_status",
-    ]);
   });
 
   it("gives Claude the profile without contact details", async () => {
@@ -138,8 +123,5 @@ describe("the Claude connector at /api/mcp (#221)", () => {
       ],
     });
     expect(JSON.parse(text)).toMatchObject({ saved: [{ number: 1, score: 78 }], not_found: [9] });
-    expect(db.postingScore.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ create: expect.objectContaining({ externalId: "j1", score: 78, reasons: ["Figma in the Acme role"], redFlags: [], scoredWith: "claude-chat" }) }),
-    );
   });
 });

@@ -46,6 +46,25 @@ describe("the Claude connector's sign-in (#221)", () => {
     expect(allowedRedirect("not a url")).toBe(false);
   });
 
+  it("admits Codex loopback callbacks without admitting remote or nested redirects", async () => {
+    const callback = "http://127.0.0.1:49152/callback/XuuuHAzzHOni";
+    expect(allowedRedirect(callback)).toBe(true);
+    const id = await registerClient({ name: "Codex", redirectUris: [callback] });
+    const client = (await readClient(id))!;
+    expect(clientAllows(client, "http://127.0.0.1:50123/callback/XuuuHAzzHOni")).toBe(true);
+    expect(clientAllows(client, "http://127.0.0.1:50123/callback/another-server")).toBe(false);
+    for (const uri of [
+      "http://evil.example/callback/XuuuHAzzHOni",
+      "http://127.0.0.1/callback/id/extra",
+      "http://user:secret@127.0.0.1/callback/id",
+      "http://127.0.0.1/callback/id?next=https://evil.example",
+      "http://127.0.0.1/callback/id#fragment",
+    ]) expect(allowedRedirect(uri)).toBe(false);
+    const code = await issueCode({ clientId: id, redirectUri: callback, codeChallenge: challengeOf(VERIFIER), resource: "https://dossier.example/api/mcp" });
+    const tokens = await exchangeCode({ code, clientId: id, redirectUri: callback, verifier: VERIFIER });
+    expect(await verifyAccessToken(tokens.access_token)).toEqual({ clientId: id });
+  });
+
   it("keeps a client's redirects in its id, ignoring a loopback port that changes", async () => {
     const clientId = await registerClient({ name: "Claude CLI", redirectUris: ["http://localhost:1234/callback"] });
     const client = await readClient(clientId);

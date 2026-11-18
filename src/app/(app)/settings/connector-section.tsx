@@ -15,9 +15,7 @@ import { SettingsSectionIntro } from "./settings-screen";
 const LINK = "font-medium text-ink underline underline-offset-2";
 
 /**
- * Settings → Claude connector (#221): Dossier as a connector in Claude, off
- * until it's turned on here. Then it shows the address to add in Claude,
- * and Disconnect Claude signs every Claude out.
+ * MCP access for external assistants. Revoking access signs every client out.
  */
 export function ConnectorSection({ initial, address }: { initial: { on: boolean }; address: string }) {
   const track = useTrackSave();
@@ -35,17 +33,17 @@ export function ConnectorSection({ initial, address }: { initial: { on: boolean 
 
   return (
     <>
-      <SettingsSectionIntro title="Claude connector">
-        Use Dossier from Claude: in chats on claude.ai, in the Desktop and mobile apps, and in Claude&apos;s command-line app. Claude can search for jobs, read your
-        profile and applications, and save the applications and fit scores it writes, on your own Claude plan. It never sends or deletes anything.
+      <SettingsSectionIntro title="AI connectors">
+        Use Dossier from Codex or Claude through MCP. Connected assistants can read your profile, import X opportunities, save tailored drafts and change
+        application statuses. They cannot send applications or email through this connector.
       </SettingsSectionIntro>
 
       <Card padding="none" className="px-7 py-4">
         <Toggle
-          label="Let Claude connect"
+          label="Allow AI connectors"
           description={
             on
-              ? "On. Claude connects at the address below, once you've signed in to Dossier and allowed it."
+              ? "On. Assistants connect at the address below after you sign in and allow access."
               : "Off. The connector's addresses aren't open on this server."
           }
           checked={on}
@@ -57,7 +55,7 @@ export function ConnectorSection({ initial, address }: { initial: { on: boolean 
         <>
           <Card className="flex flex-col gap-4">
             <div className="flex flex-col gap-[7px]">
-              <span className="text-label text-muted">Address to add in Claude</span>
+              <span className="text-label text-muted">MCP server address</span>
               <div className="flex flex-wrap items-center gap-3">
                 <code className="min-w-0 flex-1 rounded-control border border-line-input bg-input px-3 py-2 font-mono text-[13px] [overflow-wrap:anywhere]">
                   {address}
@@ -82,6 +80,11 @@ export function ConnectorSection({ initial, address }: { initial: { on: boolean 
               In Claude&apos;s command-line app: <code className="font-mono text-label">claude mcp add --transport http dossier {address}</code>, then{" "}
               <code className="font-mono text-label">/mcp</code> to sign in.
             </p>
+            <p className="text-meta text-muted">
+              In Codex: <code className="font-mono text-label">codex mcp add dossier --url {address}</code>, then{" "}
+              <code className="font-mono text-label">codex mcp login dossier --oauth-client-registration dcr</code>.
+              For the project&apos;s Monid discovery workflow, use <code className="font-mono text-label">scripts/codex-jobs.ps1</code>.
+            </p>
             {!publicHttps && (
               <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
                 {local ? "This is a local address. " : "This address isn't HTTPS. "}
@@ -94,9 +97,9 @@ export function ConnectorSection({ initial, address }: { initial: { on: boolean 
 
           <Card className="flex flex-col gap-3 text-sm text-pretty">
             <p>
-              What Claude reads through the connector goes to Anthropic with your Claude account, as anything in a chat does: your profile
-              without its contact details, the postings and applications it works on, and your searches. Private notes and the letter&apos;s
-              sender and signature stay out.{" "}
+              Information read through MCP is shared with the assistant and model provider you connect. This includes your profile
+              without contact details, source postings and application documents. Private notes and the letter&apos;s sender and signature stay out.
+              Only authorize clients you trust. For Claude,{" "}
               <a href="https://github.com/AienTech/dossier/wiki/Connecting-Claude" target="_blank" rel="noopener noreferrer" className={LINK}>
                 Connecting Claude
               </a>{" "}
@@ -111,9 +114,9 @@ export function ConnectorSection({ initial, address }: { initial: { on: boolean 
                 variant="secondary"
                 onClick={() => void track(disconnectClaude({})).then(toastResult)}
               >
-                Disconnect Claude
+                Disconnect all assistants
               </Button>
-              <p className="mt-2 text-meta text-muted">Signs every Claude out. Changing your password or DOSSIER_SECRET does too.</p>
+              <p className="mt-2 text-meta text-muted">Revokes every connector session. Changing your password or DOSSIER_SECRET does too.</p>
             </div>
           </Card>
         </>

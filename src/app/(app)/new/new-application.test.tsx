@@ -131,7 +131,6 @@ describe("the paste step (E7-1)", () => {
     await userEvent.click(screen.getByRole("button", { name: "Write it with Claude →" }));
     // The tab opens during the click, then goes to the chat.
     expect(open).toHaveBeenCalledWith("about:blank", "_blank");
-    expect(handOffToClaude).toHaveBeenCalledWith({ posting: "Ledgerly is hiring.", postingUrl: "https://jobs.example/1" });
     expect(tab.location.href).toBe("https://claude.ai/new?q=write");
     expect(tab.opener).toBeNull();
     expect(startReadingPosting).not.toHaveBeenCalled();

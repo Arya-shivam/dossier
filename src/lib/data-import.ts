@@ -186,7 +186,11 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
       // A posting's application that isn't in the file leaves it unlinked.
       const applicationIds = new Set(applications.map((application) => application.id));
       await tx.posting.createMany({
-        data: postings.map((posting) => ({ ...posting, applicationId: posting.applicationId && applicationIds.has(posting.applicationId) ? posting.applicationId : null })),
+        data: postings.map((posting) => ({
+          ...posting,
+          opportunity: posting.opportunity ?? Prisma.DbNull,
+          applicationId: posting.applicationId && applicationIds.has(posting.applicationId) ? posting.applicationId : null,
+        })),
       });
       await tx.postingSearch.createMany({
         data: searches.map((search) => ({ ...search, query: (search.query ?? {}) as Prisma.InputJsonValue, postings: (search.postings ?? []) as Prisma.InputJsonValue })),

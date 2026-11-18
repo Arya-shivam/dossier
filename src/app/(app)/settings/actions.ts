@@ -17,6 +17,7 @@ import { JobSearchError, testSource } from "@/lib/job-search";
 import { credentialsFor, jobSearchView, loadJobSearchConfig, requestContext } from "@/lib/job-search/config";
 import { JOB_SOURCES, JSEARCH_HOSTS } from "@/lib/job-search/search";
 import { cancelJob, startJob } from "@/lib/jobs/runner";
+import { testMonidJobsConnection } from "@/lib/monid-jobs";
 import { checkForUpdate } from "@/lib/update-check";
 import { countTailoredDocuments, deleteAllDownloads, zipPdfsJob } from "@/lib/jobs/zip-pdfs";
 import { disconnectGoogle } from "@/lib/google/account";
@@ -118,7 +119,7 @@ const loadView = async () => jobSearchView(await loadJobSearchConfig());
  * offers it (#223).
  */
 export const saveJobSource = action(
-  z.object({ source: z.enum([...JOB_SOURCES, "OFF"]), accepted: z.literal(true).optional() }),
+  z.object({ source: z.enum([...JOB_SOURCES, "MONID", "OFF"]), accepted: z.literal(true).optional() }),
   async ({ source, accepted }) => {
     const accepting = source === "ARBEITSAGENTUR" && accepted === true;
     if (source === "ARBEITSAGENTUR") {
@@ -160,13 +161,18 @@ export const saveJobSourceKey = action(
 /** "Test connection": the smallest request the chosen source takes, timed. */
 export const testJobSource = action(z.object({}), async () => {
   const config = await loadJobSearchConfig();
-  if (!config.source) return { connected: false as const, message: "Choose a source first." };
   const started = performance.now();
   try {
-    await testSource(config.source, credentialsFor(config, config.source), requestContext(config.source));
+    if (config.monidSelected) await testMonidJobsConnection();
+    else {
+      const source = config.source;
+      if (!source) return { connected: false as const, message: "Choose a source first." };
+      await testSource(source, credentialsFor(config, source), requestContext(source));
+    }
     return { connected: true as const, seconds: Math.round((performance.now() - started) / 100) / 10 };
   } catch (error) {
     if (error instanceof JobSearchError) return { connected: false as const, message: error.message };
+    if (config.monidSelected) return { connected: false as const, message: error instanceof Error ? error.message : "Monid couldn't be reached." };
     throw error;
   }
 });

@@ -6,6 +6,7 @@ import { askSource } from "@/lib/job-search/find";
 import {
   EMPTY_QUERY,
   foundPostingSchema,
+  isJobSource,
   postingKey,
   searchQuerySchema,
   type FoundPosting,
@@ -61,7 +62,7 @@ export async function loadSearch(id?: string, { timeZone, now = new Date() }: { 
   const search = id
     ? await prisma.postingSearch.findUnique({ where: { id } })
     : await prisma.postingSearch.findFirst({ orderBy: { createdAt: "desc" } });
-  if (!search) return null;
+  if (!search || !isJobSource(search.source)) return null;
   return {
     id: search.id,
     source: search.source,
@@ -75,7 +76,7 @@ export async function loadSearch(id?: string, { timeZone, now = new Date() }: { 
 /** "Show more": the next page from the search's own source, added to the kept search. */
 export async function showMoreFor(id: string): Promise<{ ok: true; postings: ShownPosting[]; next: string | null } | SearchProblem> {
   const search = await prisma.postingSearch.findUnique({ where: { id } });
-  if (!search) return { ok: false, problem: "changed", message: "That search is no longer kept. Search again." };
+  if (!search || !isJobSource(search.source)) return { ok: false, problem: "changed", message: "That search is no longer kept. Search again." };
   if (!search.next) return { ok: true, postings: [], next: null };
   const answer = await askSource(queryOf(search.query), { source: search.source, next: search.next });
   if (!answer.ok) return answer;
@@ -95,6 +96,7 @@ export async function listSearches({ timeZone, now = new Date() }: { timeZone?: 
   });
   const days: PastSearchDay[] = [];
   for (const search of searches) {
+    if (!isJobSource(search.source)) continue;
     const ago = daysBetween(search.createdAt, now, timeZone);
     const day = ago === 0 ? "Today" : ago === 1 ? "Yesterday" : formatDay(search.createdAt, timeZone, now);
     if (days.at(-1)?.day !== day) days.push({ day, searches: [] });
