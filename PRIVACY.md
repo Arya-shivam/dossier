@@ -2,7 +2,7 @@
 
 Dossier is a single-user app you run on your own server. This page is for whoever runs it: what Dossier keeps and for how long, what leaves your server and who receives it, and what deleting something removes. For how the data is protected, see [SECURITY.md](SECURITY.md).
 
-In short: everything you enter is kept in your own PostgreSQL database and data directory. What leaves your server goes to the AI provider and job source you choose, to Google if you connect Gmail and Calendar, to Hacker News and startups' own sites once you use Startups, to Anthropic through Claude if you turn on the Claude connector, plus an update check you can turn off and a daily usage ping, only if you agree to it. With a local model, your profile, postings and documents never leave your server. With a hosted one, keeping the database on your server covers only part of where your data goes.
+In short: Dossier stores your data in your PostgreSQL database and data directory. Data leaves for the AI provider, job source, Google integrations, startup research and external assistants you choose, plus optional update checks and usage pings. A local model keeps Dossier's model processing local; connecting Codex, Claude or external discovery tools still shares data with those services under their own terms.
 
 ## What Dossier keeps
 
@@ -12,6 +12,7 @@ In short: everything you enter is kept in your own PostgreSQL database and data 
 | Each application: the posting, what was read from it, the match, the facts you gave for it, its status history | Database | You delete the application |
 | Each application's resume, cover letter and email, every earlier version of them, the refine chat and your private notes | Database | You delete the application |
 | Postings you saved or dismissed in Find jobs, and your past searches with what they found | Database | You remove them. A posting stays, unlinked, when you delete the application made from it |
+| Imported X opportunities: captured text, source permalink and author, role identity, published application destinations, matched skills, category, dismissal and application link | Database, included in exports and backups | Delete everything or replacement through import. Dismissal keeps the snapshot and identity so later imports do not resurrect it |
 | The job agent's finds: each posting it scored, with its score, reasons and red flags, and the drafts it prepared. Of a posting you dismissed, only its source's ID, its title and company, and a fingerprint of its link, so it never comes back | Database | Dismissing a posting trims it at once and deletes its draft. Delete everything removes them all |
 | The scores of postings you scored with **Score** in Find jobs, or the job agent scored: each score with its reasons and red flags | Database | Scoring again replaces one. Importing a file or Delete everything removes them; exports leave them out, since they can be made again |
 | Startups: each startup a refresh found (the hiring post or job post as published, its links, place and roles), its match with the reasons, the email addresses it publishes for applications with where each was found, and your status and notes. People's own addresses only after you press **Look for people's addresses**. Of a startup you removed for good, only SHA-256 hashes of its post, its site's domain and its name, so it doesn't come back | Database | Ones you didn't save, contact or write to go once no refresh has found them for 45 days. People's own addresses go after 14 days, unless you started an application to that startup. **Remove for good** deletes a startup at once. Delete everything removes them all |
@@ -32,7 +33,7 @@ Exports you download and database dumps you take are copies outside Dossier's re
 - **Deleting an application** removes it at once with its documents and their versions, the chat, notes, status history, task data and its mail from Gmail (which stays in Gmail). Nightly backups taken before still hold it until they expire, and so do exports you downloaded.
 - **Delete everything** (Settings → Your data) removes the profile, every application, postings and searches, the job agent's finds, Startups, custom themes, settings, task data, backups and zips, the mail from Gmail and the Google account, after revoking Dossier's access at Google. It can't reach your own exports and dumps, what's in your Gmail and calendar, or what a hosted AI provider kept.
 - **Disconnect** (Settings → Google) revokes Dossier's access at Google and forgets the account. Mail already in Dossier stays, with its applications.
-- **Disconnect Claude** (Settings → Claude connector) signs every Claude out, and so do turning the connector off, a new `DOSSIER_PASSWORD` or a new `DOSSIER_SECRET`. What Claude read before stays in your Claude chats, under your Claude account.
+- **Disconnect all assistants** (Settings → AI connectors) revokes every MCP session, as do turning the connector off, a new `DOSSIER_PASSWORD` or a new `DOSSIER_SECRET`. It cannot delete information an assistant or its model provider already received.
 
 ## What leaves your server
 
@@ -43,7 +44,8 @@ Exports you download and database dumps you take are copies outside Dossier's re
 | The job source you chose (JSearch, Adzuna or the Bundesagentur für Arbeit) | Each search in Find jobs, which is off until you choose a source, and the job agent's search, at most three times in 24 hours while it's on (never on the Bundesagentur für Arbeit) | What you search for: keywords, place, country, radius and filters. Nothing from your profile: it only fills in the form. The Bundesagentur für Arbeit has no official API: Dossier uses the access its own job search uses, without its permission, so it's searched only after you tick "I understand" under that note, and `DOSSIER_JOBS_ARBEITSAGENTUR=off` takes it out |
 | Hacker News (its official API, and Algolia's search of it) | When you press **Refresh** in Startups, then once a day while you open Startups at least every 14 days | Requests for YC startups' job posts and this month's “Who is hiring?” thread. Nothing about you: which posts suit your city and country is worked out on your server |
 | Startups' own sites | Each Startups refresh, for the 12 best new matches with a site of their own, and when you press **Find addresses on their site** or **Look for people's addresses** | Requests for the site's robots.txt and a few public pages. See [Startups](#startups) |
-| Anthropic, through Claude | Only while the Claude connector is on (Settings → Claude connector, off by default), and only for the Claude you signed in and allowed: each time Claude uses one of Dossier's tools | What that tool answers. See [Claude connector](#claude-connector) |
+| Your connected assistant and its model provider, such as Codex/OpenAI or Claude/Anthropic | Only while AI connectors are enabled, after you sign in and allow the client, each time it calls a Dossier tool | The tool's response, including profile facts, saved opportunities, application documents and any published application addresses included in those opportunities. Profile contact details and private notes remain excluded |
+| Hosted Monid and its discovery providers | When you explicitly search selected channels in Find jobs with Monid selected, test its connection, request a free quote, or your external Codex workflow calls Monid tools | Built-in discovery sends typed keywords, optional location/country, selected source/domain filters and bounded endpoint/run inputs from your server, never the profile or resume. Connection testing and quotes only inspect endpoints. External assistant calls may send search keywords, locations, URLs and other tool inputs; that workflow's no-profile-sharing instruction is not a network-enforced boundary. Monid receives account/run information for billing |
 | The site a posting is on | When you press **Fetch** on a new application, and for a Find jobs posting that came with only its start | A request for the posting's page, from your server, never to an address on your own network |
 | GitHub | Once on each day Dossier is used, while **Check for updates daily** is on in Settings → About (it is by default), and when you press **Check for updates** | A request for the latest release, from your server. Nothing about you or your install, though GitHub sees your server's address, as with any request |
 | `telemetry.dossier.aien.me` | Once on each day Dossier is used, only after you agree (Dossier asks once, after you sign in) or set `DOSSIER_TELEMETRY=on` | A random install ID and the version number. See [Usage ping](#usage-ping) |
@@ -102,7 +104,7 @@ Disallow: /
 
 ### Claude connector
 
-The Claude connector lets you use Dossier from Claude: in chats on claude.ai, in the Desktop and mobile apps, and in Claude's command-line app. It's off until you turn it on in Settings → Claude connector. Then Claude can use it once you've signed in to Dossier and pressed **Allow**; while it's off, its addresses answer as if they didn't exist.
+The connector supports Claude and Codex. It is off until enabled in Settings → AI connectors. Clients connect after Dossier sign-in and explicit consent; while disabled, its addresses answer as if they did not exist. The following describes Claude's account-specific handling.
 
 What Claude reads through it goes to Anthropic, under your own Claude account and its terms, as anything you put in a chat does:
 
@@ -112,7 +114,16 @@ What Claude reads through it goes to Anthropic, under your own Claude account an
 
 Claude also writes through it: an application it wrote, saved as a Draft and checked like Dossier's own AI's; the fit scores it gives postings; and an application's status. No tool deletes, archives or sends anything. With **Write it with Claude** in New application, the posting you pasted is kept for Claude to read for 14 days; Score and Write it with Claude open a new chat on claude.ai with a short prompt that names the posting by its ID, and nothing else.
 
-Anthropic is the controller of what reaches it through your Claude account; the Dossier project receives nothing from the connector. Dossier keeps no tokens: Claude's sign-in is signed with `DOSSIER_SECRET`, and **Disconnect Claude** ends it.
+Anthropic controls information received through your Claude account; the Dossier project receives nothing from the connector. Connector tokens are signed with `DOSSIER_SECRET`, and Disconnect all assistants revokes them. Codex stores its own client credentials outside Dossier.
+
+### Codex and Monid discovery
+
+Dossier's built-in multi-source search reads `MONID_API_KEY` from the server environment, uses it as a bearer credential to hosted Monid, and does not store it in the database. Only explicitly approved Find Jobs searches start paid runs; connection testing and current price quotes use free endpoint inspection. Unsaved results live in the browser review screen until navigation; saved role evidence and destinations enter the database and backups. Local source filtering and paging make no provider calls. The optional Codex launcher also reads the environment or private project `.env`, supplies the key to Codex, and restores its previous environment afterward. The CLI maintains a separate local credential. Exports, backups and Delete everything cannot erase environment files, CLI credentials, Monid run history, assistant chats/credentials or upstream-retained data; manage those separately.
+
+Monid receives discovery inputs and routes calls to its data providers. Your account, balance, run retention and provider access are governed by Monid and those services. Built-in searches cover X, LinkedIn, Indeed and indexed careers/ATS/portal pages. Up to ten results per selected channel are quoted before approval; the rechecked total must not exceed your approval or USD 0.05. Actual charges and per-channel failures are shown separately, including unknown charges. Searches do not automatically repeat paid runs or paginate upstream. Daily costs are planning estimates, not a schedule or enforced daily cap. A quote cannot guarantee upstream billing. No Jev key is needed. Self-hosting Dossier does not make hosted discovery local.
+
+Imported addresses are retained as published application destinations, not verified contact details. The supplied workflow does not guess personal addresses, fill forms or send applications. Opening an external form, careers link or email client leaves Dossier's control; the user decides what to submit.
+
 
 ## GDPR and similar laws
 
