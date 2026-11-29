@@ -1,0 +1,87 @@
+name: Desktop Release (Tauri v2)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    name: Build (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            os: windows-latest
+            args: ""
+          - label: macOS Apple Silicon
+            os: macos-latest
+            args: "--target aarch64-apple-darwin"
+          - label: macOS Intel
+            os: macos-latest
+            args: "--target x86_64-apple-darwin"
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack (Yarn 4)
+        run: corepack enable
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Cache Cargo dependencies
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install JS dependencies
+        run: yarn install --immutable
+
+      - name: Generate Prisma client & build Next.js standalone
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          yarn prisma generate
+          yarn build
+
+      - name: Stage desktop sidecar bundle
+        run: node scripts/prepare-desktop-sidecar.mjs
+
+      - name: Build Tauri installers & attach to GitHub Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional: add TAURI_SIGNING_PRIVATE_KEY / Apple & Windows signing secrets
+          # when upgrading from unsigned community beta to signed production releases (ADR-008).
+        with:
+          projectPath: .
+          tagName: ${{ github.ref_name }}
+          releaseName: "Dossier Desktop ${{ github.ref_name }}"
+          releaseBody: |
+            Local-first Dossier Desktop installers (Tauri v2 + Embedded PostgreSQL).
+            No Docker, no `.env`, and $0/month server setup required.
+
+            - **Windows**: Download the `.exe` (NSIS) or `.msi` installer.
+            - **macOS (Apple Silicon M1–M4)**: Download the `aarch64.dmg`.
+            - **macOS (Intel)**: Download the `x64.dmg`.
+
+            Licensed under `AGPL-3.0-only`. Source code matches this release tag.
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}

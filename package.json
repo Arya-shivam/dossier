@@ -4,16 +4,20 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -p 3030",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -p 3030",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
-    "hash-password": "tsx scripts/hash-password.ts"
+    "hash-password": "tsx scripts/hash-password.ts",
+    "desktop:prepare": "node scripts/prepare-desktop-sidecar.mjs",
+    "desktop:check": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "desktop:dev": "cargo run --manifest-path src-tauri/Cargo.toml",
+    "desktop:build": "cargo tauri build"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",

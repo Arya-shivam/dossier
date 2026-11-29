@@ -1,0 +1,2 @@
+# Placeholder so Tauri resource bundling path `resources/sidecar` always exists.
+# Populated by `node scripts/prepare-desktop-sidecar.mjs`.
