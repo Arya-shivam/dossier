@@ -1,8 +1,10 @@
 "use client";
 
+import { ArrowUpDown, Building2, Clock, Globe2, MapPin } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
+import { PAGE_CONTAINER_CLASS } from "@/components/page-header";
 import { ScoreBadge } from "@/components/score-badge";
 import { linksAttribution, SourceAttribution } from "@/components/source-attribution";
 import { toast, toastResult } from "@/components/toast";
@@ -12,7 +14,18 @@ import { openPendingTab, sendPendingTab } from "@/lib/claude-tab";
 import { cn } from "@/lib/cn";
 import { fitBand, type PostingFit } from "@/lib/fit";
 import type { JobView } from "@/lib/jobs/runner";
-import { postedAgo, postingKey, type FoundPosting, type PostingState, type ShownPosting, type StoredSearch } from "@/lib/job-search/search";
+import {
+  matchesRecencyFilter,
+  postedAgeInfo,
+  postedAgo,
+  postingKey,
+  sortPostingsByRecency,
+  type FoundPosting,
+  type PostingState,
+  type RecencyFilter,
+  type ShownPosting,
+  type StoredSearch,
+} from "@/lib/job-search/search";
 import { arbeitsagenturPage, SOURCE_INFO } from "@/lib/job-search/sources";
 
 import { dismissFoundPosting, loadFullText, restorePosting, savePostingForLater, showMorePostings, startScoringPosting, unsavePosting } from "./actions";
@@ -20,6 +33,8 @@ import { useStartApplication } from "./use-start-application";
 
 /** Narrow windows show the posting above the list. */
 const NARROW = "(max-width: 1023px)";
+
+type SortOrder = "recent" | "relevance" | "score";
 
 export type PostingResultsProps = {
   today: string;
@@ -39,11 +54,22 @@ export type PostingResultsProps = {
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
+function freshnessTextClass(freshness: ReturnType<typeof postedAgeInfo>["freshness"]): string {
+  if (freshness === "fresh") return "font-semibold text-fresh";
+  if (freshness === "recent") return "font-medium text-ink";
+  return "text-muted";
+}
+
+function displayPostedLabel(postedAt: string | null, now: Date): string {
+  const info = postedAgeInfo(postedAt, now);
+  if (info.hoursAgo !== null && info.hoursAgo < 24) return info.label;
+  return postedAgo(postedAt, now) || "Date unknown";
+}
+
 /**
  * Postings in a list, and the selected one's whole text beside it, or above
- * it on narrow windows: what a kept search found (E14-6, E14-10), with
- * dismissed ones left out unless shown, or the Saved or Dismissed postings
- * (E14-7), which leave the list when they're no longer saved or dismissed.
+ * it on narrow windows: defaults to newest-posted first with client-side
+ * recency/source filters and clear fetch-source attribution on every card.
  */
 export function PostingResults(props: PostingResultsProps) {
   const { mode } = props;
@@ -51,13 +77,51 @@ export function PostingResults(props: PostingResultsProps) {
   const [next, setNext] = useState(mode === "search" ? props.search.next : null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [showDismissed, setShowDismissed] = useState(false);
+  const [sortBy, setSortBy] = useState<SortOrder>("recent");
+  const [recencyFilter, setRecencyFilter] = useState<RecencyFilter>("all");
+  const [viaFilter, setViaFilter] = useState<string>("all");
+
+  const now = useMemo(() => new Date(props.today), [props.today]);
+
   const inView = ({ state }: ShownPosting) => (mode === "saved" ? state.saved : mode === "dismissed" ? state.dismissed : showDismissed || !state.dismissed);
-  const visible = postings.filter(inView);
+
+  const baseVisible = useMemo(() => postings.filter(inView), [postings, mode, showDismissed]);
+
+  const recencyCounts = useMemo(
+    () => ({
+      all: baseVisible.length,
+      "24h": baseVisible.filter((p) => matchesRecencyFilter(p.postedAt, now, "24h")).length,
+      "3d": baseVisible.filter((p) => matchesRecencyFilter(p.postedAt, now, "3d")).length,
+      "7d": baseVisible.filter((p) => matchesRecencyFilter(p.postedAt, now, "7d")).length,
+    }),
+    [baseVisible, now],
+  );
+
+  const viaOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const p of baseVisible) {
+      if (p.via.trim()) names.add(p.via.trim());
+    }
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [baseVisible]);
+
+  const visible = useMemo(() => {
+    const filtered = baseVisible.filter((p) => {
+      if (!matchesRecencyFilter(p.postedAt, now, recencyFilter)) return false;
+      if (viaFilter !== "all" && p.via.trim() !== viaFilter) return false;
+      return true;
+    });
+    if (sortBy === "recent") return sortPostingsByRecency(filtered);
+    if (sortBy === "score") {
+      return filtered.toSorted((a, b) => (b.state.score?.score ?? -1) - (a.state.score?.score ?? -1));
+    }
+    return filtered;
+  }, [baseVisible, now, recencyFilter, viaFilter, sortBy]);
+
   const hidden = mode === "search" ? postings.filter((posting) => posting.state.dismissed).length : 0;
   const [selectedKey, setSelectedKey] = useState(visible[0] ? postingKey(visible[0]) : null);
   const selected = visible.find((posting) => postingKey(posting) === selectedKey) ?? visible[0] ?? null;
   const detail = useRef<HTMLElement>(null);
-  const now = new Date(props.today);
   const { starting, start } = useStartApplication();
   // Postings being scored (#208), with the step under way, by postingKey.
   const [scoring, setScoring] = useState<Record<string, { jobId: string; step: string | null }>>({});
@@ -157,23 +221,28 @@ export function PostingResults(props: PostingResultsProps) {
   };
 
   const searched = props.mode === "search" ? props.search.query : null;
+  const activeClientFilter = recencyFilter !== "all" || viaFilter !== "all";
   const empty =
-    mode === "saved"
-      ? "Nothing saved yet. Save a posting from your search results to keep it here."
-      : mode === "dismissed"
-        ? "Nothing dismissed. Postings you dismiss stay out of your searches and wait here."
-        : postings.length > 0 || !searched
-          ? "You've dismissed every posting here."
-          : `No postings for “${searched.keywords}”${searched.place ? ` within ${searched.radiusKm} km of ${searched.place}` : ""}. Try a bigger radius or fewer words.`;
+    activeClientFilter && baseVisible.length > 0
+      ? "No postings match the active freshness or source filter. Switch to All to see every result."
+      : mode === "saved"
+        ? "Nothing saved yet. Save a posting from your search results to keep it here."
+        : mode === "dismissed"
+          ? "Nothing dismissed. Postings you dismiss stay out of your searches and wait here."
+          : postings.length > 0 || !searched
+            ? "You've dismissed every posting here."
+            : `No postings for “${searched.keywords}”${searched.place ? ` within ${searched.radiusKm} km of ${searched.place}` : ""}. Try a bigger radius or fewer words.`;
 
   return (
-    <div className="flex flex-wrap items-start gap-6 px-10 pb-16">
+    <div className={cn(PAGE_CONTAINER_CLASS, "flex flex-col gap-4 pb-16")}>
       {Object.entries(scoring).map(([key, { jobId }]) =>
         jobId ? <ScoreWatcher key={jobId} jobId={jobId} onChange={(job) => scoringChanged(key, job)} /> : null,
       )}
-      <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-3">
-        <p className={cn("flex flex-wrap items-baseline gap-x-3 gap-y-1 text-meta text-muted", mode !== "search" && visible.length === 0 && "hidden")}>
-          <span>
+
+      {/* Results header + flat hairline filter bar */}
+      <div className={cn("flex flex-col gap-2.5", mode !== "search" && baseVisible.length === 0 && "hidden")}>
+        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-meta text-muted">
+          <span className="font-medium text-ink">
             {props.mode === "search"
               ? `${plural(postings.length, "posting", "postings")} from ${SOURCE_INFO[props.search.source].name}${next ? ", more to come" : ""} · searched ${props.search.ranAt}`
               : mode === "saved"
@@ -185,7 +254,7 @@ export function PostingResults(props: PostingResultsProps) {
               type="button"
               onClick={props.searching ? undefined : props.onSearchAgain}
               aria-disabled={props.searching || undefined}
-              className="underline underline-offset-3 hover:text-ink aria-disabled:text-faint"
+              className="font-medium underline underline-offset-3 hover:text-ink aria-disabled:text-faint"
             >
               Search again
             </button>
@@ -202,44 +271,140 @@ export function PostingResults(props: PostingResultsProps) {
           )}
         </p>
 
-        {visible.length === 0 ? (
-          <div className="rounded-panel border border-line-card bg-card px-5 py-9 text-center text-sm text-muted">{empty}</div>
-        ) : (
-          <PostingList
-            postings={visible}
-            selectedKey={selected ? postingKey(selected) : null}
-            now={now}
-            onSelect={select}
-            scoring={scoring}
-            onScore={(posting) => void score(posting)}
-          />
-        )}
+        {baseVisible.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-y border-line py-2.5">
+            {/* Client-side recency filter controls */}
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter results by posted time">
+              <span className="mr-1.5 inline-flex items-center gap-1 text-label font-medium text-muted">
+                <Clock size={12} /> Posted:
+              </span>
+              {(
+                [
+                  { id: "all", label: "All", count: recencyCounts.all },
+                  { id: "24h", label: "≤ 24h", count: recencyCounts["24h"] },
+                  { id: "3d", label: "≤ 3 days", count: recencyCounts["3d"] },
+                  { id: "7d", label: "≤ 7 days", count: recencyCounts["7d"] },
+                ] as const
+              ).map((chip) => {
+                const active = recencyFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setRecencyFilter(chip.id)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-control px-2.5 py-1 text-xs transition-colors",
+                      active
+                        ? "bg-selected font-semibold text-ink"
+                        : "font-medium text-muted hover:bg-hover hover:text-ink",
+                    )}
+                  >
+                    {chip.id === "24h" && active && <span className="size-1.5 rounded-full bg-fresh" aria-hidden="true" />}
+                    <span>{chip.label}</span>
+                    <span className="tabular-nums opacity-70">{chip.count}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-        {next && (
-          <Button variant="secondary" className="self-start" onClick={() => void showMore()} aria-disabled={loadingMore || undefined}>
-            {loadingMore ? "Loading more…" : "Show more"}
-          </Button>
+            {/* Sort order & board filter */}
+            <div className="flex flex-wrap items-center gap-3 text-meta">
+              {viaOptions.length > 1 && (
+                <label className="flex items-center gap-1.5 text-muted">
+                  <Globe2 size={13} />
+                  <span>Board</span>
+                  <select
+                    aria-label="Filter by source board"
+                    value={viaFilter}
+                    onChange={(event) => setViaFilter(event.target.value)}
+                    className="rounded-control border border-line-field bg-input px-2 py-1 text-xs font-medium text-ink"
+                  >
+                    <option value="all">All boards</option>
+                    {viaOptions.map((via) => (
+                      <option key={via} value={via}>
+                        {via}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <label className="flex items-center gap-1.5 text-muted">
+                <ArrowUpDown size={13} />
+                <span>Sort</span>
+                <select
+                  aria-label="Sort postings"
+                  value={sortBy}
+                  onChange={(event) => setSortBy(event.target.value as SortOrder)}
+                  className="rounded-control border border-line-field bg-input px-2 py-1 text-xs font-medium text-ink"
+                >
+                  <option value="recent">Newest posted first</option>
+                  <option value="relevance">Original order</option>
+                  <option value="score">Highest fit score</option>
+                </select>
+              </label>
+            </div>
+          </div>
         )}
       </div>
 
-      {selected && (
-        <PostingDetail
-          key={postingKey(selected)}
-          ref={detail}
-          posting={selected}
-          now={now}
-          onSave={() => void save(selected)}
-          onUnsave={() => void unsave(selected)}
-          onDismiss={() => void dismiss(selected)}
-          onRestore={() => void restore(selected, false)}
-          scoring={scoring[postingKey(selected)] ?? null}
-          onScore={() => void score(selected)}
-        >
-          {!selected.state.dismissed && (
-            <StartButton starting={starting === postingKey(selected)} onClick={() => void start(withoutState(selected), postingKey(selected))} />
+      {/* Main 2-column fluid split: Posting list on left, sticky detail pane on right */}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(360px,460px)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-3">
+          {visible.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 rounded-card border border-line-card bg-card px-5 py-9 text-center text-sm text-muted">
+              <p>{empty}</p>
+              {activeClientFilter && baseVisible.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setRecencyFilter("all");
+                    setViaFilter("all");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              )}
+            </div>
+          ) : (
+            <PostingList
+              postings={visible}
+              selectedKey={selected ? postingKey(selected) : null}
+              now={now}
+              onSelect={select}
+              scoring={scoring}
+              onScore={(posting) => void score(posting)}
+            />
           )}
-        </PostingDetail>
-      )}
+
+          {next && (
+            <Button variant="secondary" className="self-start" onClick={() => void showMore()} aria-disabled={loadingMore || undefined}>
+              {loadingMore ? "Loading more…" : "Show more"}
+            </Button>
+          )}
+        </div>
+
+        {selected && (
+          <PostingDetail
+            key={postingKey(selected)}
+            ref={detail}
+            posting={selected}
+            now={now}
+            onSave={() => void save(selected)}
+            onUnsave={() => void unsave(selected)}
+            onDismiss={() => void dismiss(selected)}
+            onRestore={() => void restore(selected, false)}
+            scoring={scoring[postingKey(selected)] ?? null}
+            onScore={() => void score(selected)}
+          >
+            {!selected.state.dismissed && (
+              <StartButton starting={starting === postingKey(selected)} onClick={() => void start(withoutState(selected), postingKey(selected))} />
+            )}
+          </PostingDetail>
+        )}
+      </div>
     </div>
   );
 }
@@ -273,8 +438,8 @@ function withoutState(posting: ShownPosting): FoundPosting {
   return found;
 }
 
-/** The Score pill on an unscored posting in the list, and the room the card keeps for it. */
-const pill = "inline-flex h-6 items-center rounded-full border px-2 text-xs";
+/** The Score control on an unscored posting in the list, and the room the card keeps for it. */
+const pill = "inline-flex h-6 items-center rounded-control border px-2 text-xs font-medium";
 
 function PostingList({
   postings,
@@ -312,6 +477,10 @@ function PostingList({
         const current = key === selectedKey;
         const title = posting.title || "Untitled posting";
         const pillLabel = scoring[key] ? "Scoring…" : "Score";
+        const ageInfo = postedAgeInfo(posting.postedAt, now);
+        const ageLabel = displayPostedLabel(posting.postedAt, now);
+        const fetchedName = SOURCE_INFO[posting.source].name;
+
         return (
           <li key={key} className={cn("group relative", posting.state.dismissed && "opacity-60")}>
             <button
@@ -320,12 +489,13 @@ function PostingList({
               aria-pressed={current}
               onClick={() => onSelect(key, { reveal: true })}
               className={cn(
-                "flex w-full flex-col gap-1 rounded-card border bg-card px-4 py-3.5 text-left group-hover:border-line-strong",
-                current ? "border-primary bg-selected shadow-[0_0_0_1px_var(--color-primary)]" : "border-line-card",
+                "flex w-full flex-col gap-1.5 rounded-card border p-4 text-left transition-colors group-hover:border-line-strong",
+                current ? "border-line-strong bg-selected" : "border-line-card bg-card",
               )}
             >
+              {/* Row 1: Strong role title + state/score */}
               <span className="flex items-start justify-between gap-3">
-                <span className="text-field font-medium text-pretty">{title}</span>
+                <span className="text-[15px] leading-snug font-semibold text-pretty text-ink">{title}</span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   <StateBadges state={posting.state} />
                   {posting.state.score ? (
@@ -337,17 +507,44 @@ function PostingList({
                   )}
                 </span>
               </span>
-              <span className="text-meta text-muted">{[posting.company, posting.place, posting.remote ? "Remote" : ""].filter(Boolean).join(" · ")}</span>
-              <span className="flex items-center justify-between gap-3">
-                <span className="min-w-0 truncate text-xs text-muted">
-                  {[postedAgo(posting.postedAt, now), posting.via && `via ${posting.via}`, posting.salary].filter(Boolean).join(" · ")}
+
+              {/* Row 2: Company · Place · Remote */}
+              <span className="text-[13.5px] font-medium text-muted">
+                {[posting.company, posting.place, posting.remote ? "Remote" : ""].filter(Boolean).join(" · ")}
+              </span>
+
+              {/* Row 3: Flat inline Posted age · via Board · Salary */}
+              <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs">
+                <span className={cn("inline-flex items-center gap-1.5", freshnessTextClass(ageInfo.freshness))}>
+                  {ageInfo.freshness === "fresh" && <span className="size-1.5 rounded-full bg-fresh" aria-hidden="true" />}
+                  {ageLabel}
+                </span>
+                {posting.via && (
+                  <>
+                    <span aria-hidden="true" className="text-faint"> · </span>
+                    <span className="text-muted">via {posting.via}</span>
+                  </>
+                )}
+                {posting.salary && (
+                  <>
+                    <span aria-hidden="true" className="text-faint"> · </span>
+                    <span className="font-medium text-ink">{posting.salary}</span>
+                  </>
+                )}
+              </span>
+
+              {/* Row 4: Clean flat fetch-source footer */}
+              <span className="mt-0.5 flex items-center justify-between gap-3 border-t border-line pt-2 text-[11.5px] text-muted">
+                <span>
+                  Fetched from <strong className="font-medium text-ink">{fetchedName}</strong>
                 </span>
                 <SourceAttribution source={posting.source} url={posting.url} placeholder />
               </span>
             </button>
-            {/* A button can't hold another, so the pill lies over the room the card keeps for it, with the card's border and padding. */}
+
+            {/* A button can't hold another, so the Score control sits cleanly in the top-right slot reserved for it. */}
             {!posting.state.score && (
-              <span className="pointer-events-none absolute inset-0 flex items-start justify-end border border-transparent px-4 py-3.5">
+              <span className="pointer-events-none absolute inset-0 flex items-start justify-end border border-transparent p-4">
                 <button
                   type="button"
                   aria-label={`${pillLabel} “${title}”`}
@@ -355,16 +552,16 @@ function PostingList({
                   onClick={scoring[key] ? undefined : () => onScore(posting)}
                   className={cn(
                     pill,
-                    "pointer-events-auto border-dashed border-line-strong text-muted hover:border-muted hover:text-ink aria-disabled:cursor-default aria-disabled:hover:border-line-strong aria-disabled:hover:text-muted motion-safe:aria-disabled:animate-pulse",
+                    "pointer-events-auto border-dashed border-line-strong bg-card text-muted hover:border-ink hover:text-ink aria-disabled:cursor-default aria-disabled:hover:border-line-strong aria-disabled:hover:text-muted motion-safe:aria-disabled:animate-pulse",
                   )}
                 >
                   {pillLabel}
                 </button>
               </span>
             )}
-            {/* Adzuna's label is a link, so it lies over room the card keeps too (E14-2). */}
+            {/* Adzuna's label is a link, so it sits cleanly in the bottom-right footer slot. */}
             {linksAttribution(posting.source) && (
-              <span className="pointer-events-none absolute inset-0 flex items-end justify-end border border-transparent px-4 py-3.5">
+              <span className="pointer-events-none absolute inset-0 flex items-end justify-end border border-transparent px-4 py-3">
                 <SourceAttribution source={posting.source} url={posting.url} className="pointer-events-auto" />
               </span>
             )}
@@ -379,9 +576,9 @@ function StateBadges({ state }: { state: PostingState }) {
   const badges = [state.applicationId && "Applied", state.saved && "Saved", state.dismissed && "Dismissed"].filter(Boolean) as string[];
   if (badges.length === 0) return null;
   return (
-    <span className="flex shrink-0 gap-1.5">
+    <span className="flex shrink-0 gap-1">
       {badges.map((badge) => (
-        <span key={badge} className="rounded-full bg-track px-2 py-0.5 text-xs text-ink">
+        <span key={badge} className="rounded-[4px] bg-track px-1.5 py-0.5 text-[11px] font-medium text-ink">
           {badge}
         </span>
       ))}
@@ -392,10 +589,10 @@ function StateBadges({ state }: { state: PostingState }) {
 /** A posting's score (#208): its band, why it fits, and what gives pause. */
 function Fit({ fit }: { fit: PostingFit }) {
   return (
-    <div className="flex items-start gap-3.5 rounded-card border border-line-card bg-paper px-4 py-3.5">
+    <div className="flex items-start gap-3.5 rounded-card border border-line bg-paper px-4 py-3.5">
       <ScoreBadge score={fit.score} />
       <div className="flex min-w-0 flex-col gap-1.5 text-sm">
-        <p className="font-medium">
+        <p className="font-semibold text-ink">
           {fitBand(fit.score)} · {fit.score} of 100
         </p>
         {fit.reasons.length > 0 && (
@@ -407,7 +604,7 @@ function Fit({ fit }: { fit: PostingFit }) {
         )}
         {fit.redFlags.length > 0 && (
           <div className="text-meta text-warning">
-            <p className="font-medium">Worth knowing</p>
+            <p className="font-semibold">Worth knowing</p>
             <ul className="flex list-disc flex-col gap-0.5 pl-5">
               {fit.redFlags.map((flag, index) => (
                 <li key={index}>{flag}</li>
@@ -422,7 +619,7 @@ function Fit({ fit }: { fit: PostingFit }) {
 
 type Text = { status: "ready"; text: string } | { status: "loading" } | { status: "partial"; text: string };
 
-/** The selected posting: its facts, what to do with it, and its whole text. */
+/** The selected posting: its facts, where it was fetched from, what to do with it, and its whole text. */
 function PostingDetail({
   ref,
   posting,
@@ -469,34 +666,76 @@ function PostingDetail({
   }, [initial]);
 
   const { state } = posting;
-  const ago = postedAgo(posting.postedAt, now);
+  const ageInfo = postedAgeInfo(posting.postedAt, now);
+  const ageLabel = displayPostedLabel(posting.postedAt, now);
+  const fetchedName = SOURCE_INFO[posting.source].name;
 
   return (
     <section
       ref={ref}
       aria-labelledby={headingId}
-      className="flex min-w-0 flex-[999_1_420px] scroll-mt-[121px] flex-col gap-4 rounded-panel border border-line-card bg-card p-7 max-lg:order-first max-lg:max-h-[75vh] lg:sticky lg:top-[121px] lg:max-h-[calc(100dvh-145px)]"
+      className="flex min-w-0 scroll-mt-[121px] flex-col gap-4 rounded-card border border-line-card bg-card p-6 max-lg:order-first max-lg:max-h-[75vh] lg:sticky lg:top-[121px] lg:max-h-[calc(100dvh-145px)]"
     >
-      <div className="flex flex-col gap-1.5">
-        <h2 id={headingId} className="font-serif text-section text-pretty">
+      <div className="flex flex-col gap-2">
+        <h2 id={headingId} className="font-serif text-section text-pretty text-ink">
           {posting.title || "Untitled posting"}
         </h2>
-        <p className="text-sm text-muted">{[posting.company, posting.place, posting.remote ? "Remote" : "", posting.salary].filter(Boolean).join(" · ")}</p>
-        {(ago || posting.via) && (
-          <p className="text-meta text-muted">{[ago && `Posted ${ago === "Today" || ago === "Yesterday" ? ago.toLowerCase() : ago}`, posting.via && `via ${posting.via}`].filter(Boolean).join(" · ")}</p>
-        )}
+
+        {/* Structured Company + Location row */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          {posting.company && (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Building2 size={14} className="text-muted" />
+              {posting.company}
+            </span>
+          )}
+          {posting.place && (
+            <span className="inline-flex items-center gap-1.5 text-muted">
+              <MapPin size={14} />
+              {posting.place}
+            </span>
+          )}
+        </div>
+
+        {/* Clean flat inline metadata line: Posted time · Fetched from · Remote · Salary */}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted">
+          <span className={cn("inline-flex items-center gap-1.5", freshnessTextClass(ageInfo.freshness))}>
+            {ageInfo.freshness === "fresh" && <span className="size-1.5 rounded-full bg-fresh" aria-hidden="true" />}
+            Posted {ageLabel === "Today" || ageLabel === "Yesterday" || ageLabel === "Just now" ? ageLabel.toLowerCase() : ageLabel}
+          </span>
+          <span className="text-faint" aria-hidden="true">·</span>
+          <span>
+            Fetched from <strong className="font-medium text-ink">{fetchedName}</strong>
+            {posting.via ? ` · via ${posting.via}` : ""}
+          </span>
+          {posting.remote && (
+            <>
+              <span className="text-faint" aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+                <span className="size-1.5 rounded-full bg-personal" aria-hidden="true" />
+                Remote
+              </span>
+            </>
+          )}
+          {posting.salary && (
+            <>
+              <span className="text-faint" aria-hidden="true">·</span>
+              <span className="font-medium text-ink">{posting.salary}</span>
+            </>
+          )}
+        </div>
       </div>
 
       {state.applicationId && (
-        <p role="note" className="rounded-card bg-track px-4 py-3 text-meta">
+        <p role="note" className="rounded-control bg-track px-3.5 py-2.5 text-meta">
           You&apos;ve applied for this.{" "}
-          <Link href={`/applications/${state.applicationId}`} className="underline underline-offset-2">
+          <Link href={`/applications/${state.applicationId}`} className="font-medium underline underline-offset-2">
             Open the application
           </Link>
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 border-y border-line py-3">
         {children}
         {state.dismissed ? (
           <Button variant="secondary" size="sm" onClick={onRestore}>
@@ -539,7 +778,7 @@ function PostingDetail({
       )}
 
       {/* Only the text scrolls, so the title and actions stay in view; focusable, so it scrolls from the keyboard too. */}
-      <div tabIndex={0} role="region" aria-label="Posting text" className="-mx-1 min-h-0 flex-1 overflow-y-auto border-t border-line px-1 pt-4">
+      <div tabIndex={0} role="region" aria-label="Posting text" className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pt-1">
         {text.status === "loading" ? (
           <p role="status" className="text-sm text-muted">
             Getting the whole posting…
@@ -547,11 +786,11 @@ function PostingDetail({
         ) : (
           <>
             {text.status === "partial" && (
-              <p className="mb-3 rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
+              <p className="mb-3 rounded-control bg-warning-surface px-3.5 py-2.5 text-meta text-warning">
                 This is only the start of the posting. When you start an application, you can paste the rest from the posting&apos;s page.
               </p>
             )}
-            <div className="text-sm leading-relaxed whitespace-pre-line">{text.text || "The source didn't send a description."}</div>
+            <div className="text-[14.5px] leading-[1.65] whitespace-pre-line text-document">{text.text || "The source didn't send a description."}</div>
           </>
         )}
       </div>

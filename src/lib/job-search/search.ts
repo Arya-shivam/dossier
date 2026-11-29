@@ -257,6 +257,62 @@ export function postedAgo(postedAt: string | null, now: Date): string {
   return formatShortCalendarDate(posted, now);
 }
 
+export type RecencyFilter = "all" | "24h" | "3d" | "7d" | "30d";
+export type PostedFreshness = "fresh" | "recent" | "week" | "older" | "unknown";
+
+/**
+ * Detailed posting age for job cards: shows hours when posted under 24h ago
+ * (e.g. "3h ago", "18h ago") and classifies freshness for visual badges & filtering.
+ */
+export function postedAgeInfo(
+  postedAt: string | null | undefined,
+  now: Date,
+): { label: string; freshness: PostedFreshness; hoursAgo: number | null } {
+  if (!postedAt) return { label: "Date unknown", freshness: "unknown", hoursAgo: null };
+  const ts = Date.parse(postedAt);
+  if (Number.isNaN(ts)) return { label: "Date unknown", freshness: "unknown", hoursAgo: null };
+  const diffMs = Math.max(0, now.getTime() - ts);
+  const hours = diffMs / 3_600_000;
+  if (hours < 1) return { label: "Just now", freshness: "fresh", hoursAgo: hours };
+  if (hours < 24) return { label: `${Math.floor(hours)}h ago`, freshness: "fresh", hoursAgo: hours };
+  const days = Math.floor(hours / 24);
+  if (days === 1) return { label: "Yesterday", freshness: "recent", hoursAgo: hours };
+  if (days <= 3) return { label: `${days}d ago`, freshness: "recent", hoursAgo: hours };
+  if (days <= 7) return { label: `${days}d ago`, freshness: "week", hoursAgo: hours };
+  if (days < 31) {
+    const weeks = Math.floor(days / 7);
+    return { label: weeks <= 1 ? "1w ago" : `${weeks}w ago`, freshness: "older", hoursAgo: hours };
+  }
+  return { label: formatShortCalendarDate(new Date(ts), now), freshness: "older", hoursAgo: hours };
+}
+
+/** Returns true when a posting falls within the selected client-side recency window. */
+export function matchesRecencyFilter(postedAt: string | null | undefined, now: Date, filter: RecencyFilter): boolean {
+  if (filter === "all") return true;
+  const { hoursAgo } = postedAgeInfo(postedAt, now);
+  if (hoursAgo === null) return false;
+  if (filter === "24h") return hoursAgo <= 24;
+  if (filter === "3d") return hoursAgo <= 72;
+  if (filter === "7d") return hoursAgo <= 24 * 7;
+  return hoursAgo <= 24 * 30;
+}
+
+/** Sorts postings newest-posted first; undated items stay at the end in original order. */
+export function sortPostingsByRecency<T extends { postedAt?: string | null }>(items: readonly T[]): T[] {
+  return items
+    .map((item, index) => {
+      const ts = item.postedAt ? Date.parse(item.postedAt) : Number.NaN;
+      return { item, index, ts: Number.isNaN(ts) ? null : ts };
+    })
+    .toSorted((a, b) => {
+      if (a.ts !== null && b.ts !== null) return b.ts - a.ts || a.index - b.index;
+      if (a.ts !== null) return -1;
+      if (b.ts !== null) return 1;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.item);
+}
+
 // ─── As a posting to paste ───────────────────────────────────────────────────
 
 /**

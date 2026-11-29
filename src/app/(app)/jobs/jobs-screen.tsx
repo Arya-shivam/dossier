@@ -1,22 +1,25 @@
 "use client";
 
+import { Clock, Loader2, Search } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 
 import { ArbeitsagenturNote } from "@/components/arbeitsagentur-note";
-import { PageHeader } from "@/components/page-header";
+import { PAGE_CONTAINER_CLASS, PageHeader } from "@/components/page-header";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { Country } from "@/lib/job-search/countries";
 import {
+  POSTED_WITHIN,
   searchHref,
   searchRunHref,
   viewHref,
   type JobSource,
   type JobsView,
   type PastSearchDay,
+  type PostedWithin,
   type SearchProblem as Problem,
   type SearchQuery,
   type ShownPosting,
@@ -58,6 +61,14 @@ export type JobsScreenProps = {
 
 const SETTINGS_HREF = "/settings?section=jobs";
 
+const QUICK_RECENCY: { value: PostedWithin; short: string }[] = [
+  { value: "day", short: "Under 24h" },
+  { value: "3days", short: "Past 3d" },
+  { value: "week", short: "Past week" },
+  { value: "month", short: "Past month" },
+  { value: "any", short: "Any time" },
+];
+
 /** Find jobs (E14-6, E14-7, E14-10): the search form and a kept search's postings, past searches, or the postings kept from them. */
 export function JobsScreen({
   source,
@@ -75,6 +86,7 @@ export function JobsScreen({
 }: JobsScreenProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [activeQuery, setActiveQuery] = useState<SearchQuery | null>(null);
   // A search that didn't work, with what was asked, for Try again.
   const [failed, setFailed] = useState<{ problem: Problem; query: SearchQuery } | null>(null);
   const header = (
@@ -116,7 +128,8 @@ export function JobsScreen({
   }
 
   // Each search is kept and gets its own history entry, so Back returns to it without asking the source again.
-  const run = (next: SearchQuery) =>
+  const run = (next: SearchQuery) => {
+    setActiveQuery(next);
     startTransition(async () => {
       const result = await runJobSearch({ query: next });
       if (!result.ok) return void toast(result.error);
@@ -124,6 +137,7 @@ export function JobsScreen({
       setFailed(null);
       router.push(searchRunHref(result.data.id), { scroll: false });
     });
+  };
 
   const acceptArbeitsagentur = async () => {
     const result = toastResult(await acceptArbeitsagenturNote({}));
@@ -137,13 +151,27 @@ export function JobsScreen({
   return (
     <>
       {header}
-      {arbeitsagenturNote && <ArbeitsagenturNote accepted={false} onAccept={acceptArbeitsagentur} className="mx-10 mb-5 max-w-[760px]" />}
+      {arbeitsagenturNote && (
+        <div className={cn(PAGE_CONTAINER_CLASS, "pb-5")}>
+          <ArbeitsagenturNote accepted={false} onAccept={acceptArbeitsagentur} />
+        </div>
+      )}
       <SearchForm source={source} countries={countries} query={query} pending={pending} onSearch={run} />
       {/* Announces each new set of results; the list itself is replaced. */}
       <p role="status" className="sr-only">
         {pending ? "Searching…" : failed ? failed.problem.message : search ? `${search.postings.length} postings found.` : ""}
       </p>
-      <div className={cn("flex flex-1 flex-col motion-safe:transition-opacity", pending && "opacity-60")} aria-busy={pending || undefined}>
+
+      {/* Prominent live search progress indicator + skeletons while fetching */}
+      {pending && (
+        <SearchLoadingState
+          sourceName={SOURCE_INFO[source].name}
+          keywords={activeQuery?.keywords || query.keywords}
+          postedWithin={activeQuery?.postedWithin ?? query.postedWithin}
+        />
+      )}
+
+      <div className={cn("flex flex-1 flex-col motion-safe:transition-opacity", pending && "pointer-events-none opacity-45")} aria-busy={pending || undefined}>
         {failed ? (
           <SearchProblem problem={failed.problem.problem} message={failed.problem.message} onRetry={() => run(failed.query)} />
         ) : search ? (
@@ -156,15 +184,83 @@ export function JobsScreen({
             onSearchAgain={() => run(search.query)}
             searching={pending}
           />
-        ) : (
-          <p className="px-10 pb-16 text-sm text-muted">
-            {missingSearch
-              ? "That search is no longer kept. Search again, or open one from Past searches."
-              : "Search for a role, a skill or a company. Every search is kept with what it found, so you can come back to it without spending another search."}
-          </p>
-        )}
+        ) : !pending ? (
+          <div className={cn(PAGE_CONTAINER_CLASS, "pb-16")}>
+            <div className="rounded-panel border border-line-card bg-card p-6 text-sm text-muted">
+              {missingSearch
+                ? "That search is no longer kept. Search again, or open one from Past searches."
+                : "Search for a role, a skill or a company. Every search is kept with what it found, so you can come back to it without spending another search."}
+            </div>
+          </div>
+        ) : null}
       </div>
     </>
+  );
+}
+
+function SearchLoadingState({
+  sourceName,
+  keywords,
+  postedWithin,
+}: {
+  sourceName: string;
+  keywords: string;
+  postedWithin: PostedWithin;
+}) {
+  const windowLabel = POSTED_WITHIN.find((o) => o.value === postedWithin)?.label ?? "Any time";
+  return (
+    <div className={cn(PAGE_CONTAINER_CLASS, "flex flex-col gap-5 pb-8")}>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line-card bg-card px-5 py-3.5">
+        <div className="flex items-center gap-3">
+          <Loader2 size={16} className="shrink-0 animate-spin text-ink" />
+          <div className="flex flex-col gap-0.5">
+            <span className="text-sm font-semibold text-ink">
+              Searching {sourceName}{keywords ? ` for “${keywords}”` : ""}…
+            </span>
+            <span className="text-meta text-muted">
+              Fetching latest postings ({windowLabel.toLowerCase()}) and sorting newest first
+            </span>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
+          <span className="size-1.5 animate-pulse rounded-full bg-fresh" aria-hidden="true" />
+          In progress
+        </span>
+      </div>
+
+      <div aria-hidden="true" className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(360px,460px)_minmax(0,1fr)]">
+        <div className="flex flex-col gap-2">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="flex animate-pulse flex-col gap-2.5 rounded-card border border-line-card bg-card p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="h-4 w-3/5 rounded bg-hover" />
+                <div className="h-4 w-14 rounded bg-hover" />
+              </div>
+              <div className="h-3.5 w-2/5 rounded bg-hover" />
+              <div className="flex gap-3 pt-1">
+                <div className="h-3 w-16 rounded bg-hover" />
+                <div className="h-3 w-20 rounded bg-hover" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="hidden animate-pulse flex-col gap-4 rounded-card border border-line-card bg-card p-7 lg:flex">
+          <div className="h-6 w-2/3 rounded bg-hover" />
+          <div className="h-4 w-1/2 rounded bg-hover" />
+          <div className="flex gap-3">
+            <div className="h-3.5 w-24 rounded bg-hover" />
+            <div className="h-3.5 w-28 rounded bg-hover" />
+            <div className="h-3.5 w-20 rounded bg-hover" />
+          </div>
+          <div className="mt-2 flex flex-col gap-2 border-t border-line pt-4">
+            <div className="h-3.5 w-full rounded bg-hover" />
+            <div className="h-3.5 w-11/12 rounded bg-hover" />
+            <div className="h-3.5 w-4/5 rounded bg-hover" />
+            <div className="h-3.5 w-3/4 rounded bg-hover" />
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -207,21 +303,63 @@ function SearchForm({
   };
 
   return (
-    <form
-      role="search"
-      aria-label="Search postings"
-      noValidate
-      onSubmit={submit}
-      className="mx-10 mb-7 grid grid-cols-1 items-start gap-x-4 gap-y-4 rounded-panel border border-line-card bg-card p-6 sm:grid-cols-2 lg:grid-cols-[2fr_1.5fr_1.3fr_1fr_1fr]"
-    >
-      <SearchFields value={form} onChange={set} source={source} countries={countries} errors={errors} />
-      <div className="flex flex-wrap items-center justify-between gap-4 sm:col-span-2 lg:col-span-5">
-        <RemoteOnlyField value={form} onChange={set} source={source} />
-        <Button type="submit" aria-disabled={pending || undefined}>
-          {pending ? "Searching…" : "Search"}
-        </Button>
-      </div>
-    </form>
+    <div className={cn(PAGE_CONTAINER_CLASS, "pb-6")}>
+      <form
+        role="search"
+        aria-label="Search postings"
+        noValidate
+        onSubmit={submit}
+        className="grid grid-cols-1 items-start gap-x-4 gap-y-4 rounded-card border border-line-card bg-card p-5 sm:grid-cols-2 lg:grid-cols-[2fr_1.4fr_1.2fr_0.9fr_1fr]"
+      >
+        <SearchFields value={form} onChange={set} source={source} countries={countries} errors={errors} />
+
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4 sm:col-span-2 lg:col-span-5">
+          <div className="flex flex-wrap items-center gap-4">
+            <RemoteOnlyField value={form} onChange={set} source={source} />
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 inline-flex items-center gap-1 text-label font-medium text-muted">
+                <Clock size={12} /> Freshness:
+              </span>
+              {QUICK_RECENCY.map((option) => {
+                const active = form.postedWithin === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => set({ postedWithin: option.value })}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-control px-2.5 py-1 text-xs transition-colors",
+                      active
+                        ? "bg-selected font-semibold text-ink"
+                        : "font-medium text-muted hover:bg-hover hover:text-ink",
+                    )}
+                  >
+                    {active && option.value === "day" && (
+                      <span className="size-1.5 rounded-full bg-fresh" aria-hidden="true" />
+                    )}
+                    {option.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <Button type="submit" aria-disabled={pending || undefined} className="min-w-[120px]">
+            {pending ? (
+              <>
+                <Loader2 size={14} className="mr-1.5 animate-spin" />
+                Searching…
+              </>
+            ) : (
+              <>
+                <Search size={14} className="mr-1.5" />
+                Search
+              </>
+            )}
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -235,37 +373,50 @@ function ViewTabs({ view, counts }: { view: JobsView; counts: { searches: number
     { view: "dismissed", label: "Dismissed", href: viewHref("dismissed"), count: counts.dismissed },
   ] as const;
   return (
-    <nav aria-label="Find jobs views" className="flex flex-wrap gap-1.5 px-10 pb-[18px]">
-      {tabs.map((tab) => (
-        <Link
-          key={tab.view}
-          href={tab.href}
-          aria-current={tab.view === view ? "page" : undefined}
-          className={cn(
-            "flex items-baseline gap-1.5 rounded-control border px-3 py-2 text-control",
-            tab.view === view ? "border-primary bg-selected font-medium text-primary-text hover:text-primary-text" : "border-line-field bg-card text-ink hover:border-line-strong hover:bg-hover hover:text-ink",
-          )}
-        >
-          {tab.label}
-          {tab.count !== null && <span className="text-xs opacity-65">{tab.count}</span>}
-        </Link>
-      ))}
-    </nav>
+    <div className={cn(PAGE_CONTAINER_CLASS, "pb-5")}>
+      <nav aria-label="Find jobs views" className="-mb-px flex flex-wrap items-center gap-6 border-b border-line">
+        {tabs.map((tab) => {
+          const active = tab.view === view;
+          return (
+            <Link
+              key={tab.view}
+              href={tab.href}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "relative -mb-px flex items-baseline gap-1.5 border-b-2 pb-3 text-sm transition-colors",
+                active
+                  ? "border-ink font-semibold text-ink hover:text-ink"
+                  : "border-transparent font-medium text-muted hover:text-ink",
+              )}
+            >
+              {tab.label}
+              {tab.count !== null && (
+                <span className={cn("text-xs tabular-nums", active ? "font-semibold text-ink" : "text-muted")}>
+                  {tab.count}
+                </span>
+              )}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
   );
 }
 
 /** Before a source is chosen: where to set one up. */
 function NoSource() {
   return (
-    <div className="mx-10 mb-16 flex max-w-[640px] flex-col items-start gap-3 rounded-panel border border-line-card bg-card px-7 py-7">
-      <h2 className="font-serif text-section">Choose where to search</h2>
-      <p className="text-sm text-muted">
-        Find jobs searches one job source for you, such as JSearch (LinkedIn, Indeed and more) or Adzuna. Pick one in Settings. Until then,
-        nothing is sent anywhere.
-      </p>
-      <Link href={SETTINGS_HREF} className={buttonClassName("primary", "md", "mt-1 hover:text-on-primary")}>
-        Set up job search
-      </Link>
+    <div className={cn(PAGE_CONTAINER_CLASS, "pb-16")}>
+      <div className="flex max-w-[680px] flex-col items-start gap-3 rounded-panel border border-line-card bg-card p-7">
+        <h2 className="font-serif text-section text-ink">Choose where to search</h2>
+        <p className="text-sm leading-relaxed text-muted">
+          Find jobs searches one job source for you, such as JSearch (LinkedIn, Indeed and more) or Adzuna. Pick one in Settings. Until then,
+          nothing is sent anywhere.
+        </p>
+        <Link href={SETTINGS_HREF} className={buttonClassName("primary", "md", "mt-1 hover:text-on-primary")}>
+          Set up job search
+        </Link>
+      </div>
     </div>
   );
 }
@@ -274,17 +425,19 @@ function NoSource() {
 function SearchProblem({ problem, message, onRetry }: { problem: Problem["problem"]; message: string; onRetry: () => void }) {
   const toSettings = problem === "no-key" || problem === "key" || problem === "country" || problem === "changed" || problem === "off";
   return (
-    <div role="alert" className="mx-10 mb-16 flex max-w-[640px] flex-col items-start gap-3 rounded-panel border border-line-card bg-card px-7 py-6">
-      <p className="text-sm">{message}</p>
-      {toSettings ? (
-        <Link href={SETTINGS_HREF} className={buttonClassName("secondary", "sm")}>
-          Open Settings → Job search
-        </Link>
-      ) : problem === "unavailable" ? (
-        <Button variant="secondary" size="sm" onClick={onRetry}>
-          Try again
-        </Button>
-      ) : null}
+    <div className={cn(PAGE_CONTAINER_CLASS, "pb-16")}>
+      <div role="alert" className="flex max-w-[680px] flex-col items-start gap-3 rounded-panel border border-line-card bg-card px-7 py-6">
+        <p className="text-sm font-medium text-ink">{message}</p>
+        {toSettings ? (
+          <Link href={SETTINGS_HREF} className={buttonClassName("secondary", "sm")}>
+            Open Settings → Job search
+          </Link>
+        ) : problem === "unavailable" ? (
+          <Button variant="secondary" size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

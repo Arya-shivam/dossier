@@ -92,7 +92,7 @@ export function StartupsScreen({ filter, list, lastRefresh, refreshJobId, city, 
           </Button>
         }
       />
-      <div className="flex flex-col gap-6 px-10 pb-20">
+      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-6 pb-20 sm:px-8 lg:px-10">
         <RefreshStatus lastRefresh={lastRefresh} refreshing={refreshing} step={job?.step ?? null} today={today} />
         {lastRefresh && (
           <>

@@ -77,6 +77,17 @@
   --color-success: light-dark(#2f6b4a, #4ade80);
   --color-flash: light-dark(oklch(0.95 0.05 90), rgb(240 200 90 / 0.16)); /* briefly marks content that changed */
 
+  /* Domain & freshness accents (neutral-first palette, high contrast, never neon/violet) */
+  --color-office: light-dark(#21527a, #7db9e8);
+  --color-office-surface: light-dark(rgb(33 82 122 / 0.08), rgb(125 185 232 / 0.14));
+  --color-office-line: light-dark(rgb(33 82 122 / 0.22), rgb(125 185 232 / 0.32));
+  --color-personal: light-dark(#296245, #74c99b);
+  --color-personal-surface: light-dark(rgb(41 98 69 / 0.08), rgb(116 201 155 / 0.14));
+  --color-personal-line: light-dark(rgb(41 98 69 / 0.22), rgb(116 201 155 / 0.32));
+  --color-fresh: light-dark(#1d6840, #5ee09b);
+  --color-fresh-surface: light-dark(rgb(29 104 64 / 0.1), rgb(94 224 155 / 0.15));
+  --color-fresh-line: light-dark(rgb(29 104 64 / 0.24), rgb(94 224 155 / 0.32));
+
   /* Application statuses (dots and bars; the label next to them is ink) */
   --color-status-draft: light-dark(#a29d94, #827c73);
   --color-status-sent: oklch(0.62 0.09 250);
@@ -87,44 +98,48 @@
   --color-status-rejected: oklch(0.58 0.1 30);
   --color-status-declined: light-dark(#6f6a62, #958f86);
 
-  /* Radii */
-  --radius-control: 8px; /* buttons, inputs, nav items */
-  --radius-toast: 12px;
-  --radius-card: 12px;
-  --radius-panel: 12px; /* large cards and panels */
-  --radius-dialog: 16px;
+  /* Radii: crisp, minimal, flat */
+  --radius-control: 6px; /* buttons, inputs, nav items */
+  --radius-toast: 10px;
+  --radius-card: 8px;
+  --radius-panel: 10px; /* large cards and panels */
+  --radius-dialog: 12px;
 
-  /* Shadows: warm in the light scheme, deeper in the dark one, where a faint one wouldn't show. */
-  --shadow-page: 0 1px 2px rgb(0 0 0 / 0.06), 0 12px 40px light-dark(rgb(40 35 25 / 0.1), rgb(0 0 0 / 0.5));
-  --shadow-dialog: 0 8px 32px light-dark(rgb(40 35 25 / 0.16), rgb(0 0 0 / 0.5));
-  --shadow-raised: 0 1px 2px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.5)); /* selected segment */
-  --shadow-control: 0 1px 3px light-dark(rgb(40 35 25 / 0.08), rgb(0 0 0 / 0.3)); /* fields and secondary buttons */
-  --shadow-cta: 0 1px 3px light-dark(rgb(40 35 25 / 0.14), rgb(0 0 0 / 0.4));
-  --shadow-knob: 0 1px 2px rgb(0 0 0 / 0.2);
-  --shadow-menu: 0 8px 32px light-dark(rgb(40 35 25 / 0.16), rgb(0 0 0 / 0.55));
-  --shadow-toolbar: 0 4px 14px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.5));
-  --shadow-toast: 0 8px 32px light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.55));
+  /* Shadows: minimal at rest, reserved for floating surfaces (menus, dialogs, toasts). */
+  --shadow-page: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-dialog: 0 8px 28px light-dark(rgb(29 28 26 / 0.14), rgb(0 0 0 / 0.5));
+  --shadow-raised: 0 1px 1px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.35));
+  --shadow-control: none;
+  --shadow-cta: none;
+  --shadow-knob: 0 1px 2px rgb(0 0 0 / 0.18);
+  --shadow-menu: 0 8px 28px light-dark(rgb(29 28 26 / 0.12), rgb(0 0 0 / 0.5));
+  --shadow-toolbar: 0 4px 12px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.45));
+  --shadow-toast: 0 8px 28px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.5));
 
-  /* Type scale. Sizes follow the prototype; text-xs (12px) and text-sm
-     (14px) keep Tailwind's defaults. */
-  --text-label: 12.5px; /* field labels, hints */
-  --text-label--line-height: 1.45;
-  --text-meta: 13px; /* secondary lines, "Saved just now" */
+  /* Type scale: clear visual separation between display title, section headers,
+     card titles, primary reading text, and quiet metadata. */
+  --text-label: 12px; /* field labels, eyebrow captions */
+  --text-label--line-height: 1.4;
+  --text-meta: 12.5px; /* secondary lines, timestamps, counts */
   --text-meta--line-height: 1.45;
   --text-control: 13.5px; /* chips, compact rows */
   --text-control--line-height: 1.4;
-  --text-field: 14.5px; /* input text, settings rows */
+  --text-field: 14.5px; /* input text, primary list titles */
   --text-field--line-height: 1.4;
   --text-lead: 15px; /* page introductions */
   --text-lead--line-height: 1.55;
-  --text-section: 24px; /* section titles (serif) */
-  --text-section--line-height: 1.2;
-  --text-section--letter-spacing: -0.01em;
-  --text-section--font-weight: 500;
-  --text-title: 40px; /* page titles (serif) */
-  --text-title--line-height: 1.1;
-  --text-title--letter-spacing: -0.015em;
-  --text-title--font-weight: 400;
+  --text-card: 16.5px; /* card headings */
+  --text-card--line-height: 1.3;
+  --text-card--letter-spacing: -0.01em;
+  --text-card--font-weight: 600;
+  --text-section: 21px; /* section titles */
+  --text-section--line-height: 1.25;
+  --text-section--letter-spacing: -0.015em;
+  --text-section--font-weight: 600;
+  --text-title: 34px; /* page titles */
+  --text-title--line-height: 1.12;
+  --text-title--letter-spacing: -0.02em;
+  --text-title--font-weight: 500;
 
   /* Motion. Use with motion-safe: so reduced-motion users don't get it. */
   --animate-toast-in: toast-in 160ms ease-out;
