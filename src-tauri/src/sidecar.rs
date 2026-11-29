@@ -181,13 +181,14 @@ impl ManagedSidecar {
                 }
             }
 
-            if probe_health_once(port) {
-                return Ok(());
-            }
+            let last_probe = match probe_health_once(port) {
+                Ok(()) => return Ok(()),
+                Err(detail) => detail,
+            };
 
             if Instant::now() >= deadline {
                 return Err(format!(
-                    "Timed out waiting for Dossier server on 127.0.0.1:{port}/api/health after {}s.",
+                    "Timed out waiting for Dossier server on 127.0.0.1:{port}/api/health after {}s (last probe: {last_probe}).",
                     HEALTH_TIMEOUT.as_secs()
                 ));
             }
@@ -212,28 +213,30 @@ impl Drop for ManagedSidecar {
 
 /// Minimal zero-dependency HTTP/1.1 health probe over `127.0.0.1:<port>` so we
 /// don't need to pull `reqwest`/`rustls` into the Rust binary just for localhost.
-fn probe_health_once(port: u16) -> bool {
-    let Ok(mut stream) = TcpStream::connect_timeout(
+fn probe_health_once(port: u16) -> Result<(), String> {
+    let mut stream = TcpStream::connect_timeout(
         &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
         Duration::from_millis(500),
-    ) else {
-        return false;
-    };
+    )
+    .map_err(|e| format!("tcp connect: {e}"))?;
 
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(1000)));
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
 
     let req = format!(
         "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
     );
-    if stream.write_all(req.as_bytes()).is_err() {
-        return false;
-    }
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| format!("tcp write: {e}"))?;
 
-    let mut buf = [0u8; 128];
-    let Ok(n) = stream.read(&mut buf) else {
-        return false;
-    };
+    let mut buf = [0u8; 256];
+    let n = stream.read(&mut buf).map_err(|e| format!("tcp read: {e}"))?;
     let head = String::from_utf8_lossy(&buf[..n]);
-    head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
+    let status_line = head.lines().next().unwrap_or("<empty>").trim();
+    if status_line.starts_with("HTTP/1.1 200") || status_line.starts_with("HTTP/1.0 200") {
+        Ok(())
+    } else {
+        Err(format!("status={status_line}"))
+    }
 }

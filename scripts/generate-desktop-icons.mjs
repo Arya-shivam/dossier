@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Generates crisp RGBA PNG + Windows ICO icons for Tauri v2 (`src-tauri/icons/`)
- * using zero external native dependencies.
+ * Generates crisp RGBA PNG, Windows ICO, and macOS ICNS icons for Tauri v2
+ * (`src-tauri/icons/`) using zero external native dependencies.
  */
 
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
@@ -89,13 +89,29 @@ function makeDossierPng(size) {
   ]);
 }
 
+function makeIcns(entries) {
+  const chunks = entries.map(([osType, pngBuf]) => {
+    const hdr = Buffer.alloc(8);
+    hdr.write(osType, 0, 4, "ascii");
+    hdr.writeUInt32BE(8 + pngBuf.length, 4);
+    return Buffer.concat([hdr, pngBuf]);
+  });
+  const body = Buffer.concat(chunks);
+  const fileHdr = Buffer.alloc(8);
+  fileHdr.write("icns", 0, 4, "ascii");
+  fileHdr.writeUInt32BE(8 + body.length, 4);
+  return Buffer.concat([fileHdr, body]);
+}
+
 const p32 = makeDossierPng(32);
 const p128 = makeDossierPng(128);
 const p256 = makeDossierPng(256);
+const p512 = makeDossierPng(512);
 
 writeFileSync(path.join(outDir, "32x32.png"), p32);
 writeFileSync(path.join(outDir, "128x128.png"), p128);
-writeFileSync(path.join(outDir, "icon.png"), p256);
+writeFileSync(path.join(outDir, "128x128@2x.png"), p256);
+writeFileSync(path.join(outDir, "icon.png"), p512);
 
 // Windows ICO container embedding both 32x32 and 256x256 PNG frames.
 const header = Buffer.alloc(6);
@@ -120,4 +136,15 @@ entry2.writeUInt32LE(p256.length, 8);
 entry2.writeUInt32LE(6 + 32 + p32.length, 12);
 
 writeFileSync(path.join(outDir, "icon.ico"), Buffer.concat([header, entry1, entry2, p32, p256]));
-console.log("[desktop:icons] Generated:", readdirSync(outDir).join(", "));
+
+// macOS ICNS container embedding standard PNG icon types (macOS 10.7+ Retina & standard).
+const icns = makeIcns([
+  ["ic07", p128], // 128x128
+  ["ic08", p256], // 256x256
+  ["ic09", p512], // 512x512
+  ["ic13", p256], // 128x128@2x
+  ["ic14", p512], // 256x256@2x
+]);
+writeFileSync(path.join(outDir, "icon.icns"), icns);
+
+console.log("[desktop:icons] Generated:", readdirSync(outDir).sort().join(", "));

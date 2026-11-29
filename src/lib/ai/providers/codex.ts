@@ -111,7 +111,7 @@ function runCodexExec(
     const command = isWin ? process.env.ComSpec || "cmd.exe" : "codex";
     const spawnArgs = isWin ? ["/d", "/c", "codex.cmd", ...args] : args;
 
-    const child = spawn(command, spawnArgs, {
+    const child = spawn(/*turbopackIgnore: true*/ command, spawnArgs, {
       cwd: os.tmpdir(),
       env: {
         ...process.env,

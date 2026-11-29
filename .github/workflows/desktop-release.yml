@@ -23,7 +23,7 @@ jobs:
             os: macos-latest
             args: "--target aarch64-apple-darwin"
           - label: macOS Intel
-            os: macos-latest
+            os: macos-15-intel
             args: "--target x86_64-apple-darwin"
 
     runs-on: ${{ matrix.os }}
@@ -42,8 +42,6 @@ jobs:
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Cache Cargo dependencies
         uses: swatinem/rust-cache@v2
@@ -77,9 +75,14 @@ jobs:
             Local-first Dossier Desktop installers (Tauri v2 + Embedded PostgreSQL).
             No Docker, no `.env`, and $0/month server setup required.
 
-            - **Windows**: Download the `.exe` (NSIS) or `.msi` installer.
+            ### Downloads
+            - **Windows (x64)**: Download the `x64-setup.exe` (NSIS) or `x64_en-US.msi` installer.
             - **macOS (Apple Silicon M1–M4)**: Download the `aarch64.dmg`.
             - **macOS (Intel)**: Download the `x64.dmg`.
+
+            ### First-Launch Note (Unsigned Beta)
+            - **Windows SmartScreen**: Click **More info → Run anyway** on first launch.
+            - **macOS Gatekeeper**: Right-click **Dossier.app → Open** (or allow in *System Settings → Privacy & Security*).
 
             Licensed under `AGPL-3.0-only`. Source code matches this release tag.
           releaseDraft: true

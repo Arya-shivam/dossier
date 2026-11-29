@@ -220,3 +220,70 @@ fn report_splash_error<R: Runtime>(app: &AppHandle<R>, error: &str) {
         }
     }
 }
+
+#[cfg(test)]
+mod e2e_smoke_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    fn http_get(port: u16, path: &str) -> String {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect loopback");
+        let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        stream.write_all(req.as_bytes()).expect("write request");
+        let mut response = String::new();
+        stream.read_to_string(&mut response).expect("read response");
+        response
+    }
+
+    /// Full Option C smoke test (requires `npm run build && npm run desktop:prepare` first).
+    /// Run via: `cargo test --manifest-path src-tauri/Cargo.toml --lib -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn full_desktop_boot_and_handshake_smoke() {
+        let unique = config::generate_launch_token().expect("unique suffix");
+        let temp_root = std::env::temp_dir().join(format!("dossier-desktop-smoke-{}", &unique[..12]));
+        let paths = init_runtime_paths(temp_root.clone()).expect("init_runtime_paths");
+
+        let sidecar_root = resolve_sidecar_root(None).expect("staged sidecar must exist");
+
+        let mut db = ManagedDatabase::start_or_connect(&paths)
+            .await
+            .expect("embedded PostgreSQL 16 should start");
+        let db_url = db.connection_url.clone();
+
+        run_migrations_and_seed(&sidecar_root, &db_url).expect("migrations + seed should succeed");
+
+        let mut sidecar =
+            ManagedSidecar::spawn(&sidecar_root, &paths, &db_url).expect("sidecar should spawn");
+
+        let outcome: Result<(), String> = async {
+            sidecar.wait_until_healthy(paths.app_port).await?;
+
+            // 1. Exchange single-use launch token for encrypted HttpOnly session cookie.
+            let handshake_path = format!("/api/desktop/session?token={}", paths.launch_token);
+            let first = http_get(paths.app_port, &handshake_path);
+            if !(first.starts_with("HTTP/1.1 307") || first.starts_with("HTTP/1.1 302")) {
+                return Err(format!("expected redirect on first launch handshake, got:\n{first}"));
+            }
+            if !first.to_ascii_lowercase().contains("set-cookie: dossier_session=") {
+                return Err(format!("expected dossier_session cookie, got:\n{first}"));
+            }
+
+            // 2. Replaying the same launch token must be rejected with 403.
+            let replay = http_get(paths.app_port, &handshake_path);
+            if !replay.starts_with("HTTP/1.1 403") {
+                return Err(format!("expected 403 on launch token replay, got:\n{replay}"));
+            }
+            Ok(())
+        }
+        .await;
+
+        // 3. Always execute ordered teardown: stop Next.js sidecar first, then Embedded PostgreSQL.
+        sidecar.stop();
+        db.stop().await;
+        let _ = std::fs::remove_dir_all(&temp_root);
+
+        outcome.expect("desktop E2E boot & handshake smoke failed");
+    }
+}

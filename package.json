@@ -16,6 +16,7 @@
     "hash-password": "tsx scripts/hash-password.ts",
     "desktop:prepare": "node scripts/prepare-desktop-sidecar.mjs",
     "desktop:check": "cargo check --manifest-path src-tauri/Cargo.toml",
+    "desktop:smoke": "cargo test --manifest-path src-tauri/Cargo.toml --lib -- --ignored --nocapture",
     "desktop:dev": "cargo run --manifest-path src-tauri/Cargo.toml",
     "desktop:build": "cargo tauri build"
   },

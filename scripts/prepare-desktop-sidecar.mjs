@@ -10,9 +10,11 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { build as esbuild } from "esbuild";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
@@ -39,6 +41,10 @@ mkdirSync(binOut, { recursive: true });
 // 1. Copy Next.js standalone server + static assets + public files.
 console.log("[desktop:prepare] Copying Next.js standalone server...");
 cpSync(standaloneDir, serverOut, { recursive: true });
+// Never ship a developer's local .env files or recursive src-tauri copies in desktop bundles.
+for (const unwanted of [".env", ".env.local", ".env.development", ".env.production", "src-tauri"]) {
+  rmSync(path.join(serverOut, unwanted), { recursive: true, force: true });
+}
 if (existsSync(staticDir)) {
   cpSync(staticDir, path.join(serverOut, ".next", "static"), { recursive: true });
 }
@@ -46,46 +52,58 @@ if (existsSync(publicDir)) {
   cpSync(publicDir, path.join(serverOut, "public"), { recursive: true });
 }
 
-// 2. Copy Prisma schema, migrations, and prisma7.config.ts for `migrate deploy`.
-console.log("[desktop:prepare] Staging Prisma migrations & seed bundle...");
+// 2. Stage Prisma CLI, schema, migrations, and seed.mjs (mirrors Dockerfile E12-1/E12-3).
+// Installing prisma + dotenv into tools/ ensures @prisma/config, @prisma/engines,
+// and the OS-matching schema-engine binary are all bundled for offline `migrate deploy`.
+console.log("[desktop:prepare] Installing self-contained Prisma CLI tools...");
+const readPkgVersion = (pkgName) =>
+  JSON.parse(readFileSync(path.join(repoRoot, "node_modules", pkgName, "package.json"), "utf8")).version;
+const rootPkg = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+const overrides = Object.fromEntries(
+  Object.entries(rootPkg.resolutions ?? {}).map(([from, to]) => [from.split("@npm:")[0], to]),
+);
+
+writeFileSync(
+  path.join(toolsOut, "package.json"),
+  JSON.stringify(
+    {
+      private: true,
+      dependencies: {
+        prisma: readPkgVersion("prisma"),
+        dotenv: readPkgVersion("dotenv"),
+      },
+      overrides,
+    },
+    null,
+    2,
+  ),
+);
+
+const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
+execFileSync(npmBin, ["install", "--omit=dev", "--no-audit", "--no-fund"], {
+  cwd: toolsOut,
+  stdio: "inherit",
+  shell: process.platform === "win32",
+});
+
+console.log("[desktop:prepare] Copying Prisma schema, migrations, and config...");
 cpSync(path.join(repoRoot, "prisma"), path.join(toolsOut, "prisma"), { recursive: true });
 copyFileSync(path.join(repoRoot, "prisma7.config.ts"), path.join(toolsOut, "prisma7.config.ts"));
 
-// Copy prisma + dotenv CLI runtime from node_modules if present so migrate deploy works offline.
-const prismaPkgSrc = path.join(repoRoot, "node_modules", "prisma");
-const dotenvPkgSrc = path.join(repoRoot, "node_modules", "dotenv");
-if (existsSync(prismaPkgSrc)) {
-  cpSync(prismaPkgSrc, path.join(toolsOut, "node_modules", "prisma"), { recursive: true });
-}
-if (existsSync(dotenvPkgSrc)) {
-  cpSync(dotenvPkgSrc, path.join(toolsOut, "node_modules", "dotenv"), { recursive: true });
-}
-
-// Bundle prisma/seed.ts into a single ESM file (matching Dockerfile E12-3).
-const esbuildBin = path.join(
-  repoRoot,
-  "node_modules",
-  ".bin",
-  process.platform === "win32" ? "esbuild.cmd" : "esbuild",
-);
-if (existsSync(esbuildBin)) {
-  execFileSync(
-    esbuildBin,
-    [
-      path.join(repoRoot, "prisma", "seed.ts"),
-      "--bundle",
-      "--platform=node",
-      "--format=esm",
-      "--target=node24",
-      "--external:pg-native",
-      `--outfile=${path.join(toolsOut, "seed.mjs")}`,
-      '--banner:js=import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
-    ],
-    { cwd: repoRoot, stdio: "inherit", shell: process.platform === "win32" },
-  );
-} else {
-  console.warn("[desktop:prepare] Warning: esbuild not found; skipping seed.mjs bundle.");
-}
+// Bundle prisma/seed.ts into a single ESM file via esbuild JS API (cross-platform, no shell quoting issues).
+console.log("[desktop:prepare] Bundling prisma/seed.ts -> tools/seed.mjs...");
+await esbuild({
+  entryPoints: [path.join(repoRoot, "prisma", "seed.ts")],
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node24",
+  external: ["pg-native"],
+  outfile: path.join(toolsOut, "seed.mjs"),
+  banner: {
+    js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+  },
+});
 
 // 3. Bundle the matching portable Node.js binary so end users never need Node installed.
 const nodeName = process.platform === "win32" ? "node.exe" : "node";
@@ -102,6 +120,7 @@ writeFileSync(
       nodeVersion: process.version,
       platform: process.platform,
       arch: process.arch,
+      prismaVersion: readPkgVersion("prisma"),
     },
     null,
     2,
