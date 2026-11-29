@@ -37,6 +37,10 @@ rmSync(sidecarRoot, { recursive: true, force: true });
 mkdirSync(serverOut, { recursive: true });
 mkdirSync(toolsOut, { recursive: true });
 mkdirSync(binOut, { recursive: true });
+writeFileSync(
+  path.join(sidecarRoot, ".gitkeep"),
+  "# Placeholder so Tauri resource bundling path `resources/sidecar` always exists.\n# Populated by `node scripts/prepare-desktop-sidecar.mjs`.\n",
+);
 
 // 1. Copy Next.js standalone server + static assets + public files.
 console.log("[desktop:prepare] Copying Next.js standalone server...");
