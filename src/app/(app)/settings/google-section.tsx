@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
-import { checkInbox, disconnectGoogleAccount, saveGoogleClient, saveGoogleSettings } from "@/lib/google/actions";
+import { checkInbox, disconnectGoogleAccount, saveGoogleClient, saveGoogleSettings, setPrimaryGoogleAccountAction } from "@/lib/google/actions";
 import { cn } from "@/lib/cn";
 
 import { SettingsSectionIntro } from "./settings-screen";
@@ -21,6 +21,7 @@ export type GoogleSettings = {
   gmailRead: boolean;
   gmailScope: "known" | "all";
   gmailInterval: number;
+  gmailCheckSpam?: boolean;
   calendarAvailability: boolean;
   calendarEvents: boolean;
   calendarId: string;
@@ -39,10 +40,30 @@ export type GoogleClientView = {
   secretState: "set" | "env" | "none" | "unreadable";
 };
 
+export type GoogleAccountItemView = {
+  id: string;
+  email: string;
+  isPrimary: boolean;
+  canSend: boolean;
+  canRead: boolean;
+  canUseCalendar: boolean;
+  lastSync: string | null;
+  syncProblem: string | null;
+};
+
 export type GoogleConnectionView =
   | { status: "not-configured" }
   | { status: "disconnected" }
-  | { status: "connected"; email: string; canSend: boolean; canRead: boolean; canUseCalendar: boolean; lastSync: string | null; syncProblem: string | null };
+  | {
+      status: "connected";
+      email: string;
+      canSend: boolean;
+      canRead: boolean;
+      canUseCalendar: boolean;
+      lastSync: string | null;
+      syncProblem: string | null;
+      accounts?: GoogleAccountItemView[];
+    };
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const INTERVALS = [5, 10, 15, 30, 60];
@@ -60,9 +81,9 @@ export const CALLBACK_MESSAGES: Record<string, string> = {
 };
 
 /**
- * Settings → Google (E15-1): connect Gmail and Calendar, choose what Dossier
- * reads, and set the working hours that interview times are offered in.
- * Every field saves on its own. Nothing is ever sent without asking.
+ * Settings → Google (E15-1 + multi-account Gmail): connect one or more Gmail
+ * accounts and Calendar, choose what Dossier reads (including Spam rescue),
+ * and set working hours for interview scheduling.
  */
 export function GoogleSection({
   connection,
@@ -83,7 +104,7 @@ export function GoogleSection({
   const [settings, setSettings] = useState(initial);
   const [timeZone, setTimeZone] = useState(initial.workTimeZone ?? "");
   const [calendarId, setCalendarId] = useState(initial.calendarId);
-  const [confirming, setConfirming] = useState(false);
+  const [disconnectTarget, setDisconnectTarget] = useState<{ id?: string; email: string } | null>(null);
   const [checking, startChecking] = useTransition();
 
   const change = (next: Partial<GoogleSettings>) => {
@@ -98,8 +119,15 @@ export function GoogleSection({
     change({ workDays: settings.workDays.includes(day) ? settings.workDays.filter((entry) => entry !== day) : [...settings.workDays, day].sort() });
 
   const disconnect = async () => {
-    if (toastResult(await disconnectGoogleAccount({})).ok) router.refresh();
+    const accountId = disconnectTarget?.id;
+    setDisconnectTarget(null);
+    if (toastResult(await disconnectGoogleAccount(accountId ? { accountId } : {})).ok) router.refresh();
   };
+
+  const makePrimary = (accountId: string) =>
+    startChecking(async () => {
+      if (toastResult(await setPrimaryGoogleAccountAction({ accountId })).ok) router.refresh();
+    });
 
   const checkNow = () =>
     startChecking(async () => {
@@ -109,11 +137,26 @@ export function GoogleSection({
 
   if (connection.status === "not-configured") return <SetupSteps redirectUri={redirectUri} client={client} />;
 
+  const accountList: GoogleAccountItemView[] =
+    connection.status === "connected"
+      ? (connection.accounts ?? [
+          {
+            id: "primary",
+            email: connection.email,
+            isPrimary: true,
+            canSend: connection.canSend,
+            canRead: connection.canRead,
+            canUseCalendar: connection.canUseCalendar,
+            lastSync: connection.lastSync,
+            syncProblem: connection.syncProblem,
+          },
+        ])
+      : [];
+
   return (
     <>
       <SettingsSectionIntro title="Google">
-        Send applications from your Gmail, see employers&apos; replies next to each application, and offer interview times from your
-        calendar. Dossier always asks before it sends anything.
+        Connect one or more Gmail accounts to sync useful emails, rescue job replies from Spam, send cold outreach & applications, and keep interviews in step with Google Calendar. Dossier always asks before sending anything.
       </SettingsSectionIntro>
 
       <Card className="flex flex-col gap-4">
@@ -123,14 +166,48 @@ export function GoogleSection({
               <p role="status" className="flex items-center gap-2 text-control">
                 <span aria-hidden className="size-2 flex-none rounded-full bg-success" />
                 Connected as <span className="font-medium">{connection.email}</span>
+                {accountList.length > 1 && <span className="text-meta text-muted">(+{accountList.length - 1} more)</span>}
               </p>
-              <Button variant="danger-outline" size="sm" onClick={() => setConfirming(true)}>
-                Disconnect
-              </Button>
+              <a href="/api/google/connect?add=1" className={buttonClassName("secondary", "sm")}>
+                + Add another Gmail
+              </a>
             </div>
-            <ul className="flex flex-col gap-1.5 text-meta text-muted">
+
+            <ul className="flex flex-col divide-y divide-line">
+              {accountList.map((acct) => (
+                <li key={acct.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2 text-control">
+                      <span className="font-medium">{acct.email}</span>
+                      {acct.isPrimary && (
+                        <span className="rounded-full bg-selected px-2 py-0.5 text-[11px] font-medium text-ink">Primary</span>
+                      )}
+                    </div>
+                    <span className={cn("text-meta", acct.syncProblem ? "text-error" : "text-muted")}>
+                      {acct.syncProblem ?? (acct.lastSync ? `Synced ${acct.lastSync}` : "Ready to sync")}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {!acct.isPrimary && acct.id !== "primary" && (
+                      <Button variant="secondary" size="sm" onClick={() => makePrimary(acct.id)} disabled={checking}>
+                        Make primary
+                      </Button>
+                    )}
+                    <Button
+                      variant="danger-outline"
+                      size="sm"
+                      onClick={() => setDisconnectTarget({ id: acct.id === "primary" ? undefined : acct.id, email: acct.email })}
+                    >
+                      Disconnect
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <ul className="flex flex-col gap-1.5 border-t border-line pt-3 text-meta text-muted">
               <Permission granted={connection.canSend} group="send" label="Send email from your address" />
-              <Permission granted={connection.canRead} group="read" label="Read your mail, to find replies to your applications" />
+              <Permission granted={connection.canRead} group="read" label="Read your mail, to find replies and summarize useful emails" />
               <Permission granted={connection.canUseCalendar} group="calendar" label="See when you're free and add interviews to your calendar" />
             </ul>
           </>
@@ -138,9 +215,9 @@ export function GoogleSection({
           <div className="flex flex-col items-start gap-3">
             <p className="text-sm text-muted">
               You&apos;ll sign in on Google&apos;s own page and choose what Dossier may do. Tokens are stored encrypted on your server and
-              never leave it, except to talk to Google.
+              never leave it, except to talk to Google. You can connect multiple Gmail accounts.
             </p>
-            <a href="/api/google/connect" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
+            <a href="/api/google/connect?add=1" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
               Connect Google account
             </a>
           </div>
@@ -152,14 +229,20 @@ export function GoogleSection({
           <Card padding="none" className="flex flex-col px-7 pt-1.5 pb-5">
             <Toggle
               className="py-4"
-              label="Read replies"
-              description="Check Gmail for employers' replies, link them to applications and have the AI read them."
+              label="Read replies & daily useful email digest"
+              description="Check all connected Gmail accounts for job replies, cold email replies, and useful emails (noise filtered by AI)."
               checked={settings.gmailRead}
               disabled={!connection.canRead}
               onCheckedChange={(gmailRead) => change({ gmailRead })}
             />
             {settings.gmailRead && connection.canRead && (
               <div className="flex flex-col gap-4 border-t border-line pt-4">
+                <Toggle
+                  label="Rescue job & outreach replies from Spam"
+                  description="Scans recent Spam emails for recruiter, interview, or known company/outreach replies so nothing gets missed."
+                  checked={settings.gmailCheckSpam ?? true}
+                  onCheckedChange={(gmailCheckSpam) => change({ gmailCheckSpam })}
+                />
                 <div className="flex flex-col gap-[7px]">
                   <span id="gmail-scope" className="text-label text-muted">
                     Which mail
@@ -169,15 +252,15 @@ export function GoogleSection({
                     size="sm"
                     options={[
                       { value: "known", label: "Threads I started and company domains" },
-                      { value: "all", label: "Every new email" },
+                      { value: "all", label: "Every new email (for daily useful digest)" },
                     ]}
                     value={settings.gmailScope}
                     onValueChange={(gmailScope) => change({ gmailScope })}
                   />
                   <p className="text-meta text-muted">
                     {settings.gmailScope === "known"
-                      ? "Only mail that matches an application is kept and sent to the AI."
-                      : "Mail that doesn't match an application waits under Needs a look. With a hosted AI, it's sent to the provider to be read."}
+                      ? "Only mail that matches an application or cold outreach is kept and sent to the AI."
+                      : "Every new inbox email is classified by the AI: useful ones appear in your Daily Digest, noise is auto-hidden."}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-end gap-4">
@@ -287,10 +370,10 @@ export function GoogleSection({
       <ClientCard initial={client} connected={connection.status === "connected"} />
 
       <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        title="Disconnect Google?"
-        description="Dossier's access is revoked at Google. Mail already in Dossier stays; nothing new comes in until you connect again."
+        open={disconnectTarget !== null}
+        onOpenChange={(open) => !open && setDisconnectTarget(null)}
+        title={`Disconnect ${disconnectTarget?.email ?? "Google"}?`}
+        description="Dossier's access is revoked at Google. Mail already in Dossier stays; nothing new comes in from this account until you connect it again."
         confirmLabel="Disconnect"
         onConfirm={() => void disconnect()}
       />

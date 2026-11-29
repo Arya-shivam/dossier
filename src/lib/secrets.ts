@@ -14,12 +14,18 @@ export type SecretKind = { purpose: KeyPurpose; associatedData: string };
 
 /** The AI provider's API key (E6-2). */
 export const AI_API_KEY: SecretKind = { purpose: "api-key-encryption", associatedData: "dossier api key v1" };
+/** The TypeSafe AI Jev (System 1 classifier) API key. */
+export const JEV_API_KEY: SecretKind = { purpose: "jev-api-key-encryption", associatedData: "dossier jev api key v1" };
 /** A job source's API key (E14-4). */
 export const JOB_SOURCE_KEY: SecretKind = { purpose: "job-source-key-encryption", associatedData: "dossier job source key v1" };
 /** The Google account's refresh token (E15-1). */
 export const GOOGLE_TOKEN: SecretKind = { purpose: "google-token-encryption", associatedData: "dossier google token v1" };
 /** The Google OAuth client's secret, entered in Settings → Google. */
 export const GOOGLE_CLIENT_SECRET: SecretKind = { purpose: "google-client-secret-encryption", associatedData: "dossier google client secret v1" };
+/** A connected GitHub account's OAuth token or PAT. */
+export const GITHUB_TOKEN: SecretKind = { purpose: "github-token-encryption", associatedData: "dossier github token v1" };
+/** The GitHub OAuth app's client secret, entered in Settings → GitHub. */
+export const GITHUB_CLIENT_SECRET: SecretKind = { purpose: "github-client-secret-encryption", associatedData: "dossier github client secret v1" };
 
 const VERSION = "v1";
 const IV_BYTES = 12;

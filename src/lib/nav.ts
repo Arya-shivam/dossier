@@ -1,4 +1,19 @@
-import { Bot, BriefcaseBusiness, FileText, House, Inbox, Rocket, Search, Settings, UserRound, type LucideIcon } from "lucide-react";
+import {
+  Bookmark,
+  BookOpen,
+  Bot,
+  BriefcaseBusiness,
+  FileText,
+  GitBranch,
+  House,
+  Inbox,
+  Rocket,
+  Search,
+  Send,
+  Settings,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
 
 // The app's sections, shared by the sidebar and the page bar so they always agree.
 
@@ -17,10 +32,12 @@ const within = (pathname: string, base: string) =>
 export const NAV: { label?: string; items: NavItem[] }[] = [
   { items: [{ href: "/", label: "Dashboard", icon: House, isActive: (pathname) => pathname === "/" }] },
   {
-    label: "You",
+    label: "Daily hub",
     items: [
-      { href: "/profile", label: "Profile", icon: UserRound },
-      { href: "/resume", label: "Base resume", icon: FileText },
+      { href: "/work", label: "Work (GitHub)", icon: GitBranch },
+      { href: "/learning", label: "Learning & Vault", icon: BookOpen },
+      { href: "/bookmarks", label: "X Bookmarks", icon: Bookmark },
+      { href: "/outreach", label: "Cold email", icon: Send },
     ],
   },
   {
@@ -37,6 +54,13 @@ export const NAV: { label?: string; items: NavItem[] }[] = [
         isActive: (pathname) => within(pathname, "/applications") || within(pathname, "/new"),
       },
       { href: "/inbox", label: "Inbox", icon: Inbox },
+    ],
+  },
+  {
+    label: "You",
+    items: [
+      { href: "/profile", label: "Profile", icon: UserRound },
+      { href: "/resume", label: "Base resume", icon: FileText },
     ],
   },
   { items: [{ href: "/settings", label: "Settings", icon: Settings }] },

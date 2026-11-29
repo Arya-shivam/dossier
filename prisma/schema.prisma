@@ -306,6 +306,8 @@ enum AiProvider {
   MISTRAL
   /// LM Studio on the user's own hardware (#210).
   LMSTUDIO
+  /// Local Codex CLI using the user's signed-in Codex profile.
+  CODEX
 }
 
 enum Creativity {
@@ -800,23 +802,27 @@ model StartupBlock {
 
 // ─── Google: Gmail and Calendar (E15) ────────────────────────────────────────
 
-/// The connected Google account; at most one row, with id "google". It
-/// belongs to this install, not its data: exports leave it out.
+/// Connected Google accounts (Gmail and Calendar). Supports multiple Gmail accounts;
+/// the primary account is used for Calendar and as default sender. Belongs to this install, not exports.
 model GoogleAccount {
-  id              String    @id @default("google")
-  /// The Gmail address it's connected as.
-  email           String
+  id              String         @id @default(cuid())
+  /// The Gmail address it's connected as (lowercased).
+  email           String         @unique
+  /// Primary account for Calendar and default sending.
+  isPrimary       Boolean        @default(false)
   /// The OAuth refresh token, encrypted like the API keys (GOOGLE_TOKEN).
   refreshTokenEnc String
   /// The scopes Google granted, space-separated.
-  scopes          String    @default("")
+  scopes          String         @default("")
   /// Where the inbox check carries on from (Gmail's history id).
   historyId       String?
   lastSyncAt      DateTime?
   /// Why the last check failed; null once one works again.
   syncProblem     String?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  emails          EmailMessage[]
+  coldEmails      ColdEmail[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 }
 
 enum EmailDirection {
@@ -836,16 +842,22 @@ enum ReplyKind {
   OTHER
 }
 
-/// A mail in Gmail about an application, or one that may be (E15-3). Only
+/// A mail in Gmail about an application, cold outreach, or daily useful inbox. Only
 /// the text is kept, not attachments.
 model EmailMessage {
   id              String             @id @default(cuid())
   gmailId         String             @unique
   threadId        String
+  /// Which connected Gmail account received/sent this message.
+  googleAccountId String?
+  googleAccount   GoogleAccount?     @relation(fields: [googleAccountId], references: [id], onDelete: SetNull)
   /// Null while it isn't linked to an application ("Needs a look").
   /// Deleting the application deletes its mail, as it does its documents.
   applicationId   String?
   application     Application?       @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  /// Linked cold outreach record, when matched to a cold email thread.
+  coldEmailId     String?
+  coldEmail       ColdEmail?         @relation(fields: [coldEmailId], references: [id], onDelete: SetNull)
   direction       EmailDirection
   fromName        String             @default("")
   fromAddress     String             @default("")
@@ -856,6 +868,12 @@ model EmailMessage {
   /// The text, without quoted earlier mail, cut to a sensible length.
   body            String             @default("")
   sentAt          DateTime
+  /// True when rescued from Gmail's SPAM folder.
+  fromSpam        Boolean            @default(false)
+  /// AI usefulness verdict for the daily email digest (false = noise/promo/automated).
+  useful          Boolean?
+  /// AI category: job_reply | cold_reply | important | finance | personal | noise.
+  category        String?
   kind            ReplyKind?
   /// One line on what it says.
   summary         String             @default("")
@@ -880,7 +898,9 @@ model EmailMessage {
   createdAt       DateTime           @default(now())
 
   @@index([threadId])
+  @@index([googleAccountId, sentAt])
   @@index([applicationId, sentAt])
+  @@index([coldEmailId, sentAt])
   @@index([sentAt])
 }
 
@@ -938,3 +958,170 @@ model Job {
   @@index([status])
   @@index([applicationId])
 }
+
+// ─── Cold outreach ───────────────────────────────────────────────────────────
+
+enum ColdEmailStatus {
+  DRAFT
+  SENT
+  REPLIED
+  ARCHIVED
+}
+
+/// Outbound cold emails sent through any connected Gmail account, with automatic
+/// reply detection on threadId and follow-up reminders.
+model ColdEmail {
+  id              String          @id @default(cuid())
+  googleAccountId String?
+  googleAccount   GoogleAccount?  @relation(fields: [googleAccountId], references: [id], onDelete: SetNull)
+  toName          String          @default("")
+  toEmail         String
+  company         String          @default("")
+  role            String          @default("")
+  subject         String          @default("")
+  body            String          @default("")
+  status          ColdEmailStatus @default(DRAFT)
+  threadId        String?
+  sentAt          DateTime?
+  repliedAt       DateTime?
+  followUpAt      DateTime?
+  notes           String          @default("")
+  emails          EmailMessage[]
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([status, updatedAt])
+  @@index([threadId])
+  @@index([followUpAt])
+}
+
+// ─── GitHub: Multi-account work tracker ──────────────────────────────────────
+
+enum WorkArea {
+  OFFICE
+  PERSONAL
+}
+
+/// A connected GitHub account (OAuth or personal access token). Supports multiple accounts.
+model GitHubAccount {
+  id             String             @id @default(cuid())
+  githubUserId   String             @unique
+  username       String
+  name           String             @default("")
+  avatarUrl      String             @default("")
+  accessTokenEnc String
+  scopes         String             @default("")
+  defaultArea    WorkArea           @default(PERSONAL)
+  lastSyncAt     DateTime?
+  syncProblem    String?
+  repos          GitHubRepoConfig[]
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+}
+
+/// Per-repository Office vs Personal classification and optional manual next-step note.
+model GitHubRepoConfig {
+  id              String        @id @default(cuid())
+  githubAccountId String
+  githubAccount   GitHubAccount @relation(fields: [githubAccountId], references: [id], onDelete: Cascade)
+  fullName        String
+  area            WorkArea      @default(PERSONAL)
+  pinned          Boolean       @default(false)
+  nextStep        String        @default("")
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([githubAccountId, fullName])
+  @@index([area])
+}
+
+// ─── Learning vault & weekly goals ───────────────────────────────────────────
+
+/// Favorite learning website; its domain also whitelists local Chrome History tracking.
+model LearningResource {
+  id        String   @id @default(cuid())
+  name      String
+  url       String
+  domain    String
+  topic     String   @default("")
+  notes     String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([domain])
+  @@index([topic])
+}
+
+/// Manual weekly learning goal or study checklist item.
+model LearningGoal {
+  id          String    @id @default(cuid())
+  title       String
+  topic       String    @default("")
+  weekOf      String    @default("")
+  done        Boolean   @default(false)
+  completedAt DateTime?
+  sort        Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([done, sort])
+}
+
+// ─── X Bookmarks (Field Theory) ──────────────────────────────────────────────
+
+enum BookmarkStatus {
+  UNREAD
+  DONE
+  SNOOZED
+}
+
+/// Synced from local Field Theory bookmarks.jsonl and enriched by the AI layer.
+model XBookmark {
+  id           String         @id @default(cuid())
+  tweetId      String         @unique
+  authorHandle String         @default("")
+  authorName   String         @default("")
+  url          String
+  text         String
+  bookmarkedAt DateTime?
+  /// AI tag: job | repo | article | tutorial | tool | idea | other.
+  category     String         @default("")
+  /// One-line AI summary of why this bookmark is useful.
+  summary      String         @default("")
+  /// Short suggested next step, e.g. "Check repo", "Apply to role", "Read thread".
+  actionHint   String         @default("")
+  status       BookmarkStatus @default(UNREAD)
+  snoozedUntil DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([status, bookmarkedAt])
+  @@index([category])
+}
+
+// ─── Daily AI Digests (12:00 AM nightly cron + frequent email refresh) ───────
+
+enum DigestKind {
+  WORK
+  EMAIL
+  LEARNING
+  BOOKMARKS
+}
+
+/// Cached AI summary per day and pillar so the morning dashboard loads immediately.
+model DailyDigest {
+  id          String     @id @default(cuid())
+  /// YYYY-MM-DD in the user's time zone.
+  day         String
+  kind        DigestKind
+  summary     String     @default("")
+  /// Structured highlights array (JSON).
+  bullets     Json
+  /// Optional structured stats (e.g., commit counts, rescued spam count, office/personal breakdown).
+  meta        Json?
+  generatedAt DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@unique([day, kind])
+  @@index([day])
+}
+

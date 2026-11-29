@@ -127,7 +127,19 @@ export async function verifyState(state: string | null, { secret, now }: { secre
  * granted before, so features can be added one at a time; `prompt=consent`
  * makes sure a refresh token comes back.
  */
-export function authorizeUrl({ clientId, redirect, state, scopes }: { clientId: string; redirect: string; state: string; scopes: readonly string[] }): string {
+export function authorizeUrl({
+  clientId,
+  redirect,
+  state,
+  scopes,
+  includeGrantedScopes = true,
+}: {
+  clientId: string;
+  redirect: string;
+  state: string;
+  scopes: readonly string[];
+  includeGrantedScopes?: boolean;
+}): string {
   const url = new URL(googleUrl("accounts", "/o/oauth2/v2/auth"));
   url.search = new URLSearchParams({
     client_id: clientId,
@@ -135,8 +147,8 @@ export function authorizeUrl({ clientId, redirect, state, scopes }: { clientId: 
     response_type: "code",
     scope: [...new Set(scopes)].join(" "),
     access_type: "offline",
-    include_granted_scopes: "true",
-    prompt: "consent",
+    ...(includeGrantedScopes ? { include_granted_scopes: "true" } : {}),
+    prompt: "select_account consent",
     state,
   }).toString();
   return url.toString();

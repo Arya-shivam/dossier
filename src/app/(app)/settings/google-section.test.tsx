@@ -44,7 +44,7 @@ describe("GoogleSection (E15-1)", () => {
 
   it("offers to connect", () => {
     render(<GoogleSection client={client} connection={{ status: "disconnected" }} initial={settings} browserTimeZone={null} redirectUri={redirect} />);
-    expect(screen.getByRole("link", { name: "Connect Google account" })).toHaveAttribute("href", "/api/google/connect");
+    expect(screen.getByRole("link", { name: "Connect Google account" })).toHaveAttribute("href", "/api/google/connect?add=1");
   });
 
   it("saves each choice, links to missing permissions, and disconnects after asking", async () => {
@@ -58,11 +58,11 @@ describe("GoogleSection (E15-1)", () => {
         redirectUri={redirect}
       />,
     );
-    expect(screen.getByText("jane@gmail.com")).toBeInTheDocument();
+    expect(screen.getAllByText("jane@gmail.com").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("link", { name: "Allow" })).toHaveAttribute("href", "/api/google/connect?scopes=calendar");
     expect(screen.getByText("Last checked today at 10:00")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("radio", { name: "Every new email" }));
+    await user.click(screen.getByRole("radio", { name: /Every new email/i }));
     expect(saveGoogleSettings).toHaveBeenLastCalledWith({ gmailScope: "all" });
     await user.click(screen.getByRole("button", { name: "Sat" }));
     expect(saveGoogleSettings).toHaveBeenLastCalledWith({ workDays: [1, 2, 3, 4, 5, 6] });

@@ -30,6 +30,10 @@ export async function register() {
     const { startStartupsSchedule } = await import("@/lib/startups/schedule");
     startStartupsSchedule();
 
+    // Nightly 12:00 AM briefing cron (GitHub work summary, Chrome learning history, X bookmarks).
+    const { startNightlyBriefingSchedule } = await import("@/lib/daily-briefing/schedule");
+    startNightlyBriefingSchedule();
+
     // DOSSIER_JOBS_SOURCE=arbeitsagentur: the log says what that choice means (#223).
     const { arbeitsagenturStartupNotice, loadJobSearchConfig } = await import("@/lib/job-search/config");
     try {

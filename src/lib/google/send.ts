@@ -1,6 +1,6 @@
 import "server-only";
 
-import { ApplicationStatus, DocumentKind, EmailDirection } from "@/generated/prisma/enums";
+import { ApplicationStatus, ColdEmailStatus, DocumentKind, EmailDirection } from "@/generated/prisma/enums";
 import { unitsSchema } from "@/lib/application-data";
 import { emailAddresses, emailParts } from "@/lib/application-email";
 import { resolveFileName } from "@/lib/file-name";
@@ -15,9 +15,9 @@ import { GoogleError } from "./errors";
 import { sendMail } from "./gmail";
 import type { Attachment } from "./mime";
 
-// Sending through Gmail (E15-2): the application's email with its PDFs, and
-// answers to employers in their thread. Each send is asked for by the user;
-// nothing goes out on its own.
+// Sending through Gmail (E15-2 + multi-account + cold outreach): the application's
+// email with its PDFs, answers to employers in their thread, and outbound cold emails.
+// Each send is explicitly triggered by the user; nothing goes out on its own.
 
 const PRINTED = [
   { kind: DocumentKind.RESUME, path: "resume" },
@@ -33,12 +33,12 @@ async function sender(address: string): Promise<string> {
 export type SentApplication = { threadId: string; eventId: string | null; attachments: string[] };
 
 /**
- * Sends the application's email from the connected account, with the
- * tailored resume and cover letter attached, keeps the thread to watch for
- * replies, and moves a draft to Sent.
+ * Sends the application's email from the selected (or primary) Gmail account, with the
+ * tailored resume and cover letter attached, keeps the thread to watch for replies,
+ * and moves a draft to Sent.
  */
-export async function sendApplicationEmail(applicationId: string): Promise<SentApplication> {
-  const account = await loadGoogleAccount();
+export async function sendApplicationEmail(applicationId: string, accountId?: string): Promise<SentApplication> {
+  const account = await loadGoogleAccount(accountId);
   if (!account) throw new GoogleError("not-connected", "Connect your Google account in Settings → Google first.");
   const application = await prisma.application.findUnique({ where: { id: applicationId }, include: { documents: { select: { kind: true, units: true } } } });
   if (!application) throw new GoogleError("unavailable", "That application no longer exists.");
@@ -61,7 +61,7 @@ export async function sendApplicationEmail(applicationId: string): Promise<SentA
   }
 
   const from = await sender(account.email);
-  const sent = await sendMail({ from, to, subject, body, attachments });
+  const sent = await sendMail({ from, to, subject, body, attachments }, { accountId: account.id });
   await prisma.$transaction([
     prisma.application.update({ where: { id: applicationId }, data: { emailThreadId: sent.threadId } }),
     prisma.emailMessage.upsert({
@@ -69,6 +69,7 @@ export async function sendApplicationEmail(applicationId: string): Promise<SentA
       create: {
         gmailId: sent.id,
         threadId: sent.threadId,
+        googleAccountId: account.id,
         applicationId,
         direction: EmailDirection.OUTGOING,
         fromName: name.trim(),
@@ -94,12 +95,12 @@ export async function sendApplicationEmail(applicationId: string): Promise<SentA
 /** "Re: …", unless it already is. */
 export const replySubject = (subject: string) => (/^\s*(re|aw|sv|antw)\s*:/i.test(subject) ? subject.trim() : `Re: ${subject.trim()}`);
 
-/** Sends the answer to an employer's mail in its thread, and marks the mail as answered. */
+/** Sends the answer to an employer's mail in its thread, using the Gmail account that received it. */
 export async function sendReply(emailId: string, body: string): Promise<{ applicationId: string | null }> {
-  const account = await loadGoogleAccount();
-  if (!account) throw new GoogleError("not-connected", "Connect your Google account in Settings → Google first.");
   const email = await prisma.emailMessage.findUnique({ where: { id: emailId } });
   if (!email) throw new GoogleError("unavailable", "That email is no longer in Dossier.");
+  const account = await loadGoogleAccount(email.googleAccountId ?? undefined);
+  if (!account) throw new GoogleError("not-connected", "Connect your Google account in Settings → Google first.");
   if (!body.trim()) throw new GoogleError("unavailable", "Write the answer first.");
   if (/\[…\]|\[\.\.\.\]/.test(body)) throw new GoogleError("unavailable", "Fill in the parts marked […] first.");
 
@@ -107,7 +108,7 @@ export async function sendReply(emailId: string, body: string): Promise<{ applic
   const subject = replySubject(email.subject);
   const sent = await sendMail(
     { from: await sender(account.email), to, subject, body, inReplyTo: email.messageId || undefined },
-    { threadId: email.threadId },
+    { threadId: email.threadId, accountId: account.id },
   );
   await prisma.$transaction([
     prisma.emailMessage.update({ where: { id: emailId }, data: { handledAt: new Date(), replyDraft: "", replyGaps: [] } }),
@@ -116,7 +117,9 @@ export async function sendReply(emailId: string, body: string): Promise<{ applic
       create: {
         gmailId: sent.id,
         threadId: sent.threadId,
+        googleAccountId: account.id,
         applicationId: email.applicationId,
+        coldEmailId: email.coldEmailId,
         direction: EmailDirection.OUTGOING,
         fromName: (await loadProfileName()).trim(),
         fromAddress: account.email.toLowerCase(),
@@ -130,4 +133,58 @@ export async function sendReply(emailId: string, body: string): Promise<{ applic
     }),
   ]);
   return { applicationId: email.applicationId };
+}
+
+/** Sends a cold outreach email from its selected (or primary) Gmail account and starts tracking replies. */
+export async function sendColdEmail(coldEmailId: string): Promise<{ threadId: string }> {
+  const record = await prisma.coldEmail.findUnique({ where: { id: coldEmailId } });
+  if (!record) throw new GoogleError("unavailable", "That cold email no longer exists.");
+  if (!record.toEmail.trim() || !record.subject.trim() || !record.body.trim()) {
+    throw new GoogleError("unavailable", "Recipient email, subject, and message body are required.");
+  }
+
+  const account = await loadGoogleAccount(record.googleAccountId ?? undefined);
+  if (!account) throw new GoogleError("not-connected", "Connect a Gmail account in Settings → Google first.");
+
+  const to = record.toName.trim() ? `${record.toName.trim().replace(/[<>"]/g, "")} <${record.toEmail.trim()}>` : record.toEmail.trim();
+  const from = await sender(account.email);
+  const sent = await sendMail(
+    { from, to, subject: record.subject.trim(), body: record.body.trim() },
+    { threadId: record.threadId ?? undefined, accountId: account.id },
+  );
+  const now = new Date();
+  const defaultFollowUp = record.followUpAt ?? new Date(now.getTime() + 4 * 86_400_000);
+  const profileName = (await loadProfileName()).trim();
+
+  await prisma.$transaction([
+    prisma.coldEmail.update({
+      where: { id: coldEmailId },
+      data: {
+        googleAccountId: account.id,
+        status: ColdEmailStatus.SENT,
+        threadId: sent.threadId,
+        sentAt: now,
+        followUpAt: defaultFollowUp,
+      },
+    }),
+    prisma.emailMessage.upsert({
+      where: { gmailId: sent.id },
+      create: {
+        gmailId: sent.id,
+        threadId: sent.threadId,
+        googleAccountId: account.id,
+        coldEmailId,
+        direction: EmailDirection.OUTGOING,
+        fromName: profileName,
+        fromAddress: account.email.toLowerCase(),
+        toAddress: to,
+        subject: record.subject.trim(),
+        body: record.body.trim(),
+        sentAt: now,
+        handledAt: now,
+      },
+      update: {},
+    }),
+  ]);
+  return { threadId: sent.threadId };
 }

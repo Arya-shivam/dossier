@@ -26,13 +26,17 @@ describe("NavLinks", () => {
     render(<NavLinks />);
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Dashboard",
-      "Profile",
-      "Base resume",
+      "Work (GitHub)",
+      "Learning & Vault",
+      "X Bookmarks",
+      "Cold email",
       "Find jobs",
       "Startups",
       "Agent",
       "Applications",
       "Inbox",
+      "Profile",
+      "Base resume",
       "Settings",
     ]);
   });

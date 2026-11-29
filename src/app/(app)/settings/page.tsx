@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 
 import { isAiConfigured, loadAiConfig, loadAiSettingsView } from "@/lib/ai/config";
+import { loadJevSettingsView } from "@/lib/ai/jev";
+import { listCodexProfiles } from "@/lib/ai/providers/codex-profiles";
 import { jobSearchView, loadJobSearchConfig } from "@/lib/job-search/config";
 import { COUNTRIES } from "@/lib/job-search/countries";
 import { loadSearch } from "@/lib/posting-searches";
@@ -12,8 +14,11 @@ import { mcpUrl } from "@/lib/connector/oauth";
 import { exportFileName } from "@/lib/data-export";
 import { formatShortDate } from "@/lib/dates";
 import { env } from "@/lib/env";
+import { defaultFieldTheoryPath } from "@/lib/bookmarks/sync";
+import { githubRedirectUri, loadGitHubClientConfig } from "@/lib/github/oauth";
 import { googleConnection } from "@/lib/google/account";
 import { loadGoogleClientConfig, redirectUri } from "@/lib/google/oauth";
+import { defaultChromeHistoryPath, listChromeProfiles } from "@/lib/learning/chrome-history";
 import { lastKnownTimeZone, userTimeZone } from "@/lib/time-zone";
 import { appVersion } from "@/lib/version";
 import { prisma } from "@/lib/prisma";
@@ -27,8 +32,10 @@ import { AiBehaviour } from "./ai-behaviour";
 import { AiProviderSection } from "./ai-provider-section";
 import { DataSection } from "./data-section";
 import { DocumentsSection } from "./documents-section";
+import { GitHubSection } from "./github-section";
 import { GoogleSection } from "./google-section";
 import { GoogleNotice } from "./google-notice";
+import { JevSection } from "./jev-section";
 import { JobSearchSection } from "./job-search-section";
 import { AboutSection, type AboutFacts, type UsagePingView } from "./about-section";
 import { ConnectorSection } from "./connector-section";
@@ -47,7 +54,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
     <SettingsScreen section={section}>
       {section === "ai" ? (
         <>
-          <AiProviderSection initial={await loadAiSettingsView()} />
+          <AiProviderSection initial={await loadAiSettingsView()} codexProfiles={await listCodexProfiles()} />
+          <JevSection initial={await loadJevSettingsView()} />
           <AiBehaviour initial={{ creativity: settings.creativity, strict: settings.strict, showDiff: settings.showDiff }} />
         </>
       ) : section === "jobs" ? (
@@ -81,6 +89,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               gmailRead: settings.gmailRead,
               gmailScope: settings.gmailScope,
               gmailInterval: settings.gmailInterval,
+              gmailCheckSpam: settings.gmailCheckSpam,
               calendarAvailability: settings.calendarAvailability,
               calendarEvents: settings.calendarEvents,
               calendarId: settings.calendarId,
@@ -93,11 +102,29 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             }}
           />
         </>
+      ) : section === "github" ? (
+        <GitHubSection
+          accounts={await githubAccountsView()}
+          client={await githubClientView()}
+          redirectUri={githubRedirectUri(await requestOrigin())}
+          outcome={typeof params.github === "string" ? params.github : null}
+          nightly={{
+            nightlyCronEnabled: settings.nightlyCronEnabled,
+            nightlyCronHour: settings.nightlyCronHour,
+            nightlyLastRun: whenRan(settings.nightlyLastRunAt ? new Date(settings.nightlyLastRunAt) : null),
+            nightlyLastProblem: settings.nightlyLastProblem,
+            chromeHistoryPath: settings.chromeHistoryPath ?? "",
+            defaultChromePath: defaultChromeHistoryPath(),
+            chromeProfiles: await listChromeProfiles(),
+            fieldTheoryPath: settings.fieldTheoryPath ?? "",
+            defaultFieldTheoryPath: defaultFieldTheoryPath(),
+          }}
+        />
       ) : section === "claude" ? (
         <ConnectorSection initial={{ on: settings.connectorEnabledAt !== null }} address={mcpUrl(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin()))} />
       ) : section === "data" ? (
         <DataSection
-          hasApiKey={[settings.apiKeyEnc, settings.jsearchKeyEnc, settings.adzunaKeyEnc].some((key) => key !== null)}
+          hasApiKey={[settings.apiKeyEnc, settings.jevApiKeyEnc, settings.jsearchKeyEnc, settings.adzunaKeyEnc].some((key) => key !== null)}
           exportName={exportFileName()}
           backups={{
             on: settings.nightlyBackup,
@@ -139,8 +166,36 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
 async function googleView() {
   const connection = await googleConnection();
   if (connection.status !== "connected") return connection;
-  const { lastSyncAt, ...rest } = connection;
-  return { ...rest, lastSync: whenRan(lastSyncAt) };
+  const { lastSyncAt, accounts, ...rest } = connection;
+  return {
+    ...rest,
+    lastSync: whenRan(lastSyncAt),
+    accounts: accounts.map(({ lastSyncAt: syncedAt, ...account }) => ({
+      ...account,
+      lastSync: whenRan(syncedAt),
+    })),
+  };
+}
+
+async function githubAccountsView() {
+  const rows = await prisma.gitHubAccount.findMany({
+    orderBy: { createdAt: "asc" },
+    include: { _count: { select: { repos: true } } },
+  });
+  return rows.map((row) => ({
+    id: row.id,
+    username: row.username,
+    name: row.name,
+    defaultArea: row.defaultArea,
+    lastSync: whenRan(row.lastSyncAt),
+    syncProblem: row.syncProblem,
+    repoCount: row._count.repos,
+  }));
+}
+
+async function githubClientView() {
+  const { id, idState, secretState } = await loadGitHubClientConfig();
+  return { id, idState, secretState };
 }
 
 /** The OAuth client as the Google section shows it: the ID, never the secret. */
@@ -152,7 +207,7 @@ async function googleClientView() {
 /** The address this page was reached at, for the redirect URI to register. */
 async function requestOrigin(): Promise<string> {
   const requestHeaders = await headers();
-  const host = requestHeaders.get("x-forwarded-host")?.split(",")[0]?.trim() || requestHeaders.get("host") || "localhost:3000";
+  const host = requestHeaders.get("x-forwarded-host")?.split(",")[0]?.trim() || requestHeaders.get("host") || `localhost:${process.env.PORT ?? 3030}`;
   const protocol = requestHeaders.get("x-forwarded-proto")?.split(",")[0]?.trim() || (host.startsWith("localhost") ? "http" : "https");
   return `${protocol}://${host}`;
 }

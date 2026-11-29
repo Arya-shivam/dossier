@@ -9,6 +9,7 @@ import { action, ActionError } from "@/lib/action";
 import { AiError, createProvider } from "@/lib/ai";
 import { applyApiKeyChange } from "@/lib/ai/api-key";
 import { keyStateOf, loadAiConfig, resolveAiConfig } from "@/lib/ai/config";
+import { JevError, loadJevSettingsView, testJevConnection } from "@/lib/ai/jev";
 import type { KeyState } from "@/lib/ai/provider-options";
 import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
 import { deleteAllBackups } from "@/lib/backups";
@@ -22,7 +23,7 @@ import { checkForUpdate } from "@/lib/update-check";
 import { countTailoredDocuments, deleteAllDownloads, zipPdfsJob } from "@/lib/jobs/zip-pdfs";
 import { disconnectGoogle } from "@/lib/google/account";
 import { prisma } from "@/lib/prisma";
-import { applySecretChange, JOB_SOURCE_KEY } from "@/lib/secrets";
+import { applySecretChange, JEV_API_KEY, JOB_SOURCE_KEY } from "@/lib/secrets";
 
 import { seedBuiltIns } from "../../../../prisma/seed/built-ins";
 import { isJobRetention } from "@/lib/settings";
@@ -104,6 +105,46 @@ export const testAiConnection = action(z.object({}), async () => {
     return { connected: true as const, model, seconds: Math.round(latencyMs / 100) / 10 };
   } catch (error) {
     if (error instanceof AiError) return { connected: false as const, message: error.message };
+    throw error;
+  }
+});
+
+// Settings → AI provider → System 1 fast classifier (TypeSafe AI Jev).
+
+export const saveJevModel = action(
+  z.object({ model: z.string().trim().min(1).max(120) }),
+  async ({ model }) => {
+    await saveSettings({ jevModel: model });
+    revalidatePath("/settings");
+    return loadJevSettingsView();
+  },
+);
+
+export const saveJevApiKey = action(
+  z.object({
+    change: z.discriminatedUnion("action", [
+      z.object({ action: z.literal("set"), value: z.string().trim().min(1).max(1000) }),
+      z.object({ action: z.literal("clear") }),
+    ]),
+  }),
+  async ({ change }, { toast }) => {
+    const current = await loadSettings();
+    await saveSettings({
+      jevApiKeyEnc: applySecretChange(JEV_API_KEY, current.jevApiKeyEnc, change),
+    });
+    revalidatePath("/settings");
+    revalidatePath("/bookmarks");
+    toast(change.action === "set" ? "Saved Jev API key (encrypted)." : "Removed Jev API key.");
+    return loadJevSettingsView();
+  },
+);
+
+export const testJevConnectionAction = action(z.object({}), async () => {
+  try {
+    const { model, latencyMs } = await testJevConnection();
+    return { connected: true as const, model, latencyMs };
+  } catch (error) {
+    if (error instanceof JevError) return { connected: false as const, message: error.message };
     throw error;
   }
 });
@@ -257,8 +298,14 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
     // Startups, and the fingerprints of ones removed for good (#222).
     await tx.startup.deleteMany();
     await tx.startupBlock.deleteMany();
-    // Mail fetched from Gmail (E15-3).
+    // Mail fetched from Gmail (E15-3) and cold outreach / daily briefing tables.
     await tx.emailMessage.deleteMany();
+    await tx.coldEmail.deleteMany();
+    await tx.gitHubAccount.deleteMany();
+    await tx.learningResource.deleteMany();
+    await tx.learningGoal.deleteMany();
+    await tx.xBookmark.deleteMany();
+    await tx.dailyDigest.deleteMany();
     // Applications take their history, documents, chat and notes along.
     await tx.application.deleteMany();
     await tx.experience.deleteMany();

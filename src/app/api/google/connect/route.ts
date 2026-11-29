@@ -22,8 +22,18 @@ export const GET = route(async (request) => {
   const asked = (request.nextUrl.searchParams.get("scopes") ?? GROUPS.join(","))
     .split(",")
     .filter((group): group is ScopeGroup => (GROUPS as readonly string[]).includes(group));
-  const account = await loadGoogleAccount();
+  const adding = request.nextUrl.searchParams.get("add") === "1";
+  const accountId = request.nextUrl.searchParams.get("accountId") ?? undefined;
+  const account = adding ? null : await loadGoogleAccount(accountId);
   const scopes = [...SCOPES.identity, ...(account?.scopes.split(/\s+/) ?? []), ...asked.flatMap((group) => SCOPES[group])].filter(Boolean);
   const state = await signState("/settings?section=google");
-  return NextResponse.redirect(authorizeUrl({ clientId: client.id, redirect: redirectUri(publicOrigin(request)), state, scopes }));
+  return NextResponse.redirect(
+    authorizeUrl({
+      clientId: client.id,
+      redirect: redirectUri(publicOrigin(request)),
+      state,
+      scopes,
+      includeGrantedScopes: !adding,
+    }),
+  );
 });

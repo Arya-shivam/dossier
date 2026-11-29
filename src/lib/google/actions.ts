@@ -15,7 +15,7 @@ import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { statusInfo } from "@/lib/status";
 import { applyStatusChange } from "@/lib/status-changes";
 
-import { disconnectGoogle, googleConnection } from "./account";
+import { disconnectGoogle, googleConnection, setPrimaryGoogleAccount } from "./account";
 import { proposeSlots, scheduleInterview } from "./availability";
 import { GoogleError } from "./errors";
 import { loadGoogleClientConfig } from "./oauth";
@@ -44,6 +44,7 @@ export const saveGoogleSettings = action(
     gmailRead: z.boolean().optional(),
     gmailScope: z.enum(["known", "all"]).optional(),
     gmailInterval: z.number().int().min(5).max(120).optional(),
+    gmailCheckSpam: z.boolean().optional(),
     calendarAvailability: z.boolean().optional(),
     calendarEvents: z.boolean().optional(),
     calendarId: z.string().trim().min(1).max(300).optional(),
@@ -111,20 +112,32 @@ export const saveGoogleClient = action(
   },
 );
 
-/** "Disconnect": revokes Dossier's access at Google. Mail already in Dossier stays. */
-export const disconnectGoogleAccount = action(z.object({}), async (_, { toast }) => {
-  await google(disconnectGoogle);
+/** "Disconnect": revokes Dossier's access for one account (or all if omitted). Mail already in Dossier stays. */
+export const disconnectGoogleAccount = action(z.object({ accountId: z.string().min(1).optional() }), async ({ accountId }, { toast }) => {
+  await google(() => disconnectGoogle(accountId));
   revalidatePath("/settings");
   toast("Disconnected from Google.");
   return null;
 });
 
-/** "Check now" in the inbox and Settings. */
+/** Makes one connected Gmail account primary (for Calendar and default sending). */
+export const setPrimaryGoogleAccountAction = action(z.object({ accountId: z.string().min(1) }), async ({ accountId }, { toast }) => {
+  await google(() => setPrimaryGoogleAccount(accountId));
+  revalidatePath("/settings");
+  toast("Updated primary Google account.");
+  return null;
+});
+
+/** "Check now" in the inbox, dashboard, and Settings. */
 export const checkInbox = action(z.object({}), async (_, { toast }) => {
   const result = await google(checkInboxNow);
   refreshEverything();
   if (!result) toast("Already checking. It'll be done in a moment.");
-  else toast(result.kept === 0 ? "Nothing new about your applications." : `${result.kept} new ${result.kept === 1 ? "email" : "emails"} about your applications.`);
+  else if (result.kept === 0) toast("Nothing new across your Gmail accounts.");
+  else {
+    const spamNote = result.rescuedFromSpam > 0 ? ` (${result.rescuedFromSpam} rescued from Spam!)` : "";
+    toast(`${result.kept} new ${result.kept === 1 ? "email" : "emails"} synced${spamNote}`);
+  }
   return result;
 });
 

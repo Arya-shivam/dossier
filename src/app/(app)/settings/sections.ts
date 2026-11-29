@@ -5,6 +5,7 @@ export const SETTINGS_SECTIONS = [
   { id: "agent", label: "Job agent" },
   { id: "documents", label: "Documents" },
   { id: "google", label: "Google" },
+  { id: "github", label: "GitHub & Nightly" },
   { id: "claude", label: "AI connectors" },
   { id: "data", label: "Your data" },
   { id: "about", label: "About" },

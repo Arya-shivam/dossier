@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { loadMorningBriefing } from "@/lib/daily-briefing/data";
 import { periodFromParam } from "@/lib/dashboard";
 import { waitingByApplication } from "@/lib/google/inbox-data";
 import { loadDashboard } from "@/lib/dashboard-data";
@@ -11,6 +12,7 @@ import { userTimeZone } from "@/lib/time-zone";
 
 import { Dashboard } from "./dashboard";
 import { CalendarSkeleton, DashboardCalendar } from "./dashboard-calendar";
+import { MorningBriefing } from "./morning-briefing";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -26,9 +28,10 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   const now = new Date();
   const range = periodFromParam(param) ?? settings.dashboardPeriod;
   const replies = await waitingByApplication().catch(() => undefined);
-  const [figures, name] = await Promise.all([
+  const [figures, name, briefing] = await Promise.all([
     loadDashboard({ period: range, quietDays: settings.quietDays, timeZone, replies }),
     loadProfileName(),
+    loadMorningBriefing(),
   ]);
   return (
     <Dashboard
@@ -38,6 +41,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
       range={range}
       quietDays={settings.quietDays}
       empty={figures.total === 0}
+      briefing={<MorningBriefing data={briefing} />}
       calendar={
         <Suspense fallback={<CalendarSkeleton />}>
           <DashboardCalendar date={date} now={now} />

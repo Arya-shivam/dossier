@@ -16,6 +16,10 @@ export type EmailView = {
   subject: string;
   body: string;
   sentAt: Date;
+  fromSpam?: boolean;
+  useful?: boolean | null;
+  category?: string | null;
+  accountEmail?: string | null;
   kind: ReplyKind | null;
   summary: string;
   questions: string[];
@@ -37,6 +41,9 @@ const SELECT = {
   subject: true,
   body: true,
   sentAt: true,
+  fromSpam: true,
+  useful: true,
+  category: true,
   kind: true,
   summary: true,
   questions: true,
@@ -46,6 +53,7 @@ const SELECT = {
   replyGaps: true,
   handledAt: true,
   classifiedWith: true,
+  googleAccount: { select: { email: true } },
   application: { select: { id: true, company: true, role: true, title: true, status: true } },
 } as const;
 
@@ -56,9 +64,10 @@ const list = (value: unknown) => {
   return parsed.success ? parsed.data : [];
 };
 
-function view({ handledAt, classifiedWith, application, questions, replyGaps, ...row }: Row): EmailView {
+function view({ handledAt, classifiedWith, googleAccount, application, questions, replyGaps, ...row }: Row): EmailView {
   return {
     ...row,
+    accountEmail: googleAccount?.email ?? null,
     questions: list(questions),
     replyGaps: list(replyGaps),
     handled: handledAt !== null,

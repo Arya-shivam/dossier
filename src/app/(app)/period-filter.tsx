@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { createContext, use, useOptimistic, useTransition, type ReactNode } from "react";
 
+import { PAGE_CONTAINER_CLASS } from "@/components/page-header";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cn } from "@/lib/cn";
 import { DASHBOARD_PERIODS, type DashboardPeriod } from "@/lib/dashboard";
@@ -24,8 +25,8 @@ export function PeriodFilter({ period, children }: { period: DashboardPeriod; ch
   const [shown, show] = useOptimistic(period);
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3 px-10 pb-5">
-        <span id="period-label" className="text-meta text-muted">
+      <div className={cn(PAGE_CONTAINER_CLASS, "flex flex-wrap items-center gap-3 pb-5")}>
+        <span id="period-label" className="text-meta font-medium text-muted">
           Showing
         </span>
         <SegmentedControl

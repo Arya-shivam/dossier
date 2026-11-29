@@ -107,6 +107,9 @@ export const settingsSchema = z.object({
   model: z.string().nullable().catch(null),
   /** Encrypted with a key derived from DOSSIER_SECRET (E6-2); never sent to the client. */
   apiKeyEnc: z.string().nullable().catch(null),
+  // TypeSafe AI Jev (System 1 fast classifier). Null falls back to DOSSIER_JEV_API_KEY / TYPESAFE_API_KEY.
+  jevApiKeyEnc: z.string().nullable().catch(null),
+  jevModel: z.string().nullable().catch(null),
   creativity: z.enum(Creativity).catch(Creativity.BALANCED),
   /** "Never invent experience" (SET-4). */
   strict: flag(true),
@@ -233,6 +236,20 @@ export const settingsSchema = z.object({
   // without a request, such as the inbox check (time-zone.ts). It belongs
   // to the install, not its data, so exports leave it out (INSTALL_SETTINGS).
   browserTimeZone: z.string().nullable().catch(null),
+  // GitHub OAuth app (Settings → GitHub). Null falls back to DOSSIER_GITHUB_CLIENT_*.
+  githubClientId: z.string().nullable().catch(null),
+  githubClientSecretEnc: z.string().nullable().catch(null),
+  // Nightly 12:00 AM briefing cron (GitHub work, Chrome learning history, X bookmarks).
+  nightlyCronEnabled: flag(true),
+  nightlyCronHour: z.coerce.number().int().min(0).max(23).catch(0),
+  nightlyLastRunDay: z.string().nullable().catch(null),
+  nightlyLastRunAt: z.iso.datetime().nullable().catch(null),
+  nightlyLastProblem: z.string().nullable().catch(null),
+  // Local paths (optional overrides for Chrome History SQLite & Field Theory JSONL).
+  chromeHistoryPath: z.string().nullable().catch(null),
+  fieldTheoryPath: z.string().nullable().catch(null),
+  // Spam rescue pass during Gmail sync (scans recent spam for job/cold replies).
+  gmailCheckSpam: flag(true),
 });
 export type SettingsData = z.output<typeof settingsSchema>;
 

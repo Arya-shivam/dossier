@@ -12,11 +12,15 @@ import { buildMessage, decodeHeader, htmlToText, toBase64Url, type OutgoingMail 
 const api = (path: string) => googleUrl("gmail", `/gmail/v1/users/me${path}`);
 
 /** Sends a message; with `threadId` it joins that thread. */
-export async function sendMail(mail: OutgoingMail, { threadId }: { threadId?: string } = {}): Promise<{ id: string; threadId: string }> {
+export async function sendMail(
+  mail: OutgoingMail,
+  { threadId, accountId }: { threadId?: string; accountId?: string } = {},
+): Promise<{ id: string; threadId: string }> {
   const raw = toBase64Url(buildMessage(mail));
   const sent = await googleFetch<{ id: string; threadId: string }>("send", api("/messages/send"), {
     method: "POST",
     body: threadId ? { raw, threadId } : { raw },
+    accountId,
   });
   return { id: sent.id, threadId: sent.threadId };
 }
@@ -101,9 +105,9 @@ export function readMessage(json: unknown): ReadMail {
 }
 
 /** One message, or null when it was deleted after Gmail listed it. */
-export async function getMessage(id: string, signal?: AbortSignal): Promise<ReadMail | null> {
+export async function getMessage(id: string, signal?: AbortSignal, accountId?: string): Promise<ReadMail | null> {
   try {
-    return readMessage(await googleFetch("read", api(`/messages/${encodeURIComponent(id)}?format=full`), { signal }));
+    return readMessage(await googleFetch("read", api(`/messages/${encodeURIComponent(id)}?format=full`), { signal, accountId }));
   } catch (error) {
     if (isGone(error)) return null;
     throw error;
@@ -111,8 +115,8 @@ export async function getMessage(id: string, signal?: AbortSignal): Promise<Read
 }
 
 /** Where the mailbox is now, to check from next time. */
-export async function currentHistoryId(signal?: AbortSignal): Promise<string> {
-  const profile = await googleFetch<{ historyId: string }>("read", api("/profile"), { signal });
+export async function currentHistoryId(signal?: AbortSignal, accountId?: string): Promise<string> {
+  const profile = await googleFetch<{ historyId: string }>("read", api("/profile"), { signal, accountId });
   return profile.historyId;
 }
 
@@ -121,7 +125,7 @@ export async function currentHistoryId(signal?: AbortSignal): Promise<string> {
  * Null when Gmail has forgotten that far back (it keeps about a week): then
  * the caller starts over from a search.
  */
-export async function messagesSince(historyId: string, signal?: AbortSignal): Promise<{ ids: string[]; historyId: string } | null> {
+export async function messagesSince(historyId: string, signal?: AbortSignal, accountId?: string): Promise<{ ids: string[]; historyId: string } | null> {
   const ids = new Set<string>();
   let pageToken: string | undefined;
   let latest = historyId;
@@ -133,7 +137,7 @@ export async function messagesSince(historyId: string, signal?: AbortSignal): Pr
     if (pageToken) url.searchParams.set("pageToken", pageToken);
     let page: { history?: { messagesAdded?: { message: { id: string } }[] }[]; nextPageToken?: string; historyId: string };
     try {
-      page = await googleFetch("read", url, { signal });
+      page = await googleFetch("read", url, { signal, accountId });
     } catch (error) {
       if (error instanceof Error && "detail" in error && String((error as { detail?: string }).detail).endsWith("404")) return null;
       throw error;
@@ -146,10 +150,14 @@ export async function messagesSince(historyId: string, signal?: AbortSignal): Pr
 }
 
 /** Message ids matching a Gmail search, newest first, up to `max`. */
-export async function searchMessages(query: string, { max = 100, signal }: { max?: number; signal?: AbortSignal } = {}): Promise<string[]> {
+export async function searchMessages(
+  query: string,
+  { max = 100, signal, accountId, includeSpamTrash = false }: { max?: number; signal?: AbortSignal; accountId?: string; includeSpamTrash?: boolean } = {},
+): Promise<string[]> {
   const url = new URL(api("/messages"));
   url.searchParams.set("q", query);
   url.searchParams.set("maxResults", String(Math.min(max, 500)));
-  const page = await googleFetch<{ messages?: { id: string }[] }>("read", url, { signal });
+  if (includeSpamTrash) url.searchParams.set("includeSpamTrash", "true");
+  const page = await googleFetch<{ messages?: { id: string }[] }>("read", url, { signal, accountId });
   return (page.messages ?? []).map((message) => message.id);
 }
