@@ -125,7 +125,7 @@ describe("parseEnv", () => {
       }),
     ).toEqual([
       'DOSSIER_BACKUP_RETENTION_DAYS must be a whole number of days (got "two weeks").',
-      'DOSSIER_AI_PROVIDER must be one of local, openai, anthropic, mistral, lmstudio (got "gemini").',
+      'DOSSIER_AI_PROVIDER must be one of local, openai, anthropic, mistral, lmstudio, codex (got "gemini").',
       "DOSSIER_AI_URL must be an http:// or https:// URL.",
     ]);
     expect(problems({ ...valid, DOSSIER_BACKUP_RETENTION_DAYS: "0" })).toEqual([
@@ -167,6 +167,37 @@ describe("job search variables (E14-4)", () => {
     expect(problems({ ...valid, DOSSIER_JOBS_SOURCE: "linkedin", DOSSIER_JSEARCH_HOST: "google", DOSSIER_JSEARCH_KEY: "ak_secret" })).toEqual([
       'DOSSIER_JOBS_SOURCE must be one of jsearch, adzuna, arbeitsagentur, off (got "linkedin").',
       'DOSSIER_JSEARCH_HOST must be openwebninja or rapidapi (got "google").',
+    ]);
+  });
+});
+
+describe("desktop mode variables (Option C)", () => {
+  it("hydrates secret and locked password when DOSSIER_DESKTOP=1", () => {
+    const env = parseEnv({
+      DOSSIER_DESKTOP: "1",
+      DOSSIER_DATA_DIR: path.resolve("node_modules/.cache/dossier-env-test"),
+      DATABASE_URL: valid.DATABASE_URL,
+      DOSSIER_DESKTOP_LAUNCH_TOKEN: "b".repeat(64),
+      DOSSIER_PDF_CHANNEL: "MSEdge",
+    });
+    expect(env.DOSSIER_DESKTOP).toBe(true);
+    expect(env.DOSSIER_SECRET.length).toBeGreaterThanOrEqual(32);
+    expect(env.DOSSIER_PDF_CHANNEL).toBe("msedge");
+    expect(env.DOSSIER_DESKTOP_LAUNCH_TOKEN).toBe("b".repeat(64));
+  });
+
+  it("rejects invalid desktop flags, short launch tokens, and unknown PDF channels without echoing secrets", () => {
+    const msgs = problems({
+      ...valid,
+      DOSSIER_DESKTOP: "maybe",
+      DOSSIER_DESKTOP_LAUNCH_TOKEN: "too-short-secret-token",
+      DOSSIER_PDF_CHANNEL: "safari",
+    });
+    expect(msgs.join("\n")).not.toContain("too-short-secret-token");
+    expect(msgs).toEqual([
+      'DOSSIER_DESKTOP must be 1, true, 0, or false (got "maybe").',
+      "DOSSIER_DESKTOP_LAUNCH_TOKEN must be at least 32 characters.",
+      'DOSSIER_PDF_CHANNEL must be one of msedge, chrome, chromium (got "safari").',
     ]);
   });
 });

@@ -5,13 +5,15 @@ import path from "node:path";
 import { z } from "zod";
 
 import { isPasswordHash } from "@/lib/auth/password-hash";
+import { applyDesktopEnvDefaults } from "@/lib/desktop-bootstrap";
 
 const SECRET_MIN_LENGTH = 32;
 const GENERATE_SECRET = "for example the output of `openssl rand -base64 32`";
 const HASH_PASSWORD = "Make one with `docker run --rm -it ghcr.io/aientech/dossier hash-password`";
 
-export const AI_PROVIDERS = ["local", "openai", "anthropic", "mistral", "lmstudio"] as const;
+export const AI_PROVIDERS = ["local", "openai", "anthropic", "mistral", "lmstudio", "codex"] as const;
 export const JOB_SOURCE_NAMES = ["jsearch", "adzuna", "arbeitsagentur", "off"] as const;
+export const PDF_BROWSER_CHANNELS = ["msedge", "chrome", "chromium"] as const;
 
 // An empty value (`DOSSIER_AI_KEY=` in .env) counts as unset.
 const unsetIfEmpty = (value: unknown) =>
@@ -137,6 +139,16 @@ const schema = z.object({
   // Never echo the secret.
   DOSSIER_GOOGLE_CLIENT_ID: optional(z.string().trim()),
   DOSSIER_GOOGLE_CLIENT_SECRET: optional(z.string().trim()),
+  // GitHub OAuth app for connecting multiple GitHub accounts. Settings → GitHub can save one instead.
+  DOSSIER_GITHUB_CLIENT_ID: optional(z.string().trim()),
+  DOSSIER_GITHUB_CLIENT_SECRET: optional(z.string().trim()),
+  // Optional TypeSafe AI Jev (System 1 fast classifier) key & model.
+  DOSSIER_JEV_API_KEY: optional(z.string().trim()),
+  TYPESAFE_API_KEY: optional(z.string().trim()),
+  DOSSIER_JEV_MODEL: optional(z.string().trim()),
+  // Optional overrides for local Chrome History SQLite DB and Field Theory bookmarks JSONL.
+  DOSSIER_CHROME_HISTORY_PATH: optional(z.string().trim()),
+  DOSSIER_FIELDTHEORY_PATH: optional(z.string().trim()),
   // The address Dossier is reached at, e.g. https://dossier.example.com, for
   // Google's redirect. Defaults to the address of the request that connects.
   DOSSIER_PUBLIC_URL: optional(
@@ -157,6 +169,41 @@ const schema = z.object({
   // the project's receiver (e2e/fake-jobs.mts answers).
   DOSSIER_USAGE_PING_TEST_URL: optional(
     z.url({ protocol: /^https?$/, error: "DOSSIER_USAGE_PING_TEST_URL must be an http:// or https:// URL." }),
+  ),
+  // Desktop app runtime mode (Option C / Tauri v2, see docs/desktop-spec/).
+  // When set to "1" or "true", DOSSIER_DATA_DIR, DOSSIER_SECRET, and a locked
+  // DOSSIER_PASSWORD sentinel are auto-hydrated in applyDesktopEnvDefaults().
+  DOSSIER_DESKTOP: optional(
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(
+        z.enum(["1", "true", "0", "false"], {
+          error: (issue) => `DOSSIER_DESKTOP must be 1, true, 0, or false (got "${String(issue.input)}").`,
+        }),
+      )
+      .transform((value) => value === "1" || value === "true"),
+  ),
+  // Never echo the value: single-use 256-bit launch nonce from Tauri shell.
+  DOSSIER_DESKTOP_LAUNCH_TOKEN: optional(
+    z.string().trim().min(SECRET_MIN_LENGTH, {
+      error: () => `DOSSIER_DESKTOP_LAUNCH_TOKEN must be at least ${SECRET_MIN_LENGTH} characters.`,
+    }),
+  ),
+  // Optional overrides for the headless browser used by PDF rendering (ADR-004).
+  DOSSIER_CHROME_EXECUTABLE: optional(z.string().trim()),
+  DOSSIER_PDF_CHANNEL: optional(
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .pipe(
+        z.enum(PDF_BROWSER_CHANNELS, {
+          error: (issue) =>
+            `DOSSIER_PDF_CHANNEL must be one of ${PDF_BROWSER_CHANNELS.join(", ")} (got "${String(issue.input)}").`,
+        }),
+      ),
   ),
   // For the end-to-end tests only: asks <url> for the latest release instead
   // of GitHub's API (e2e/fake-jobs.mts answers).
@@ -185,7 +232,8 @@ export class EnvError extends Error {
 
 /** Validates the environment. Messages name the variable and how to fix it, never its value. */
 export function parseEnv(source: Record<string, string | undefined>): Env {
-  const result = schema.safeParse(source);
+  const hydrated = applyDesktopEnvDefaults(source);
+  const result = schema.safeParse(hydrated);
   if (!result.success) {
     throw new EnvError(result.error.issues.map((issue) => issue.message));
   }

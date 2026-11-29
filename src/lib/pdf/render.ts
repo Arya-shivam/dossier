@@ -1,14 +1,17 @@
 import "server-only";
 
-import { chromium, type Browser } from "playwright-core";
+import { chromium, type Browser, type LaunchOptions } from "playwright-core";
+
+import { isDesktopMode } from "@/lib/desktop-bootstrap";
 
 import { PRINT_TOKEN_HEADER, signPrintToken } from "./print-token";
 
-// PDFs are printed by headless Chromium from the app's own print pages, so
-// they match the preview (RES-5, RES-7). One browser is shared by every
-// render and relaunched if it crashes; a few pages print at once and the
-// rest wait their turn. After a while without renders the browser closes to
-// give its memory back, and the next render starts it again.
+// PDFs are printed by headless Chromium (or system Edge/Chrome on desktop)
+// from the app's own print pages, so they match the preview (RES-5, RES-7,
+// ADR-004). One browser is shared by every render and relaunched if it
+// crashes; a few pages print at once and the rest wait their turn. After a
+// while without renders the browser closes to give its memory back, and the
+// next render starts it again.
 
 /**
  * Pages printed at the same time; the rest queue. Measured with 2 vCPUs and
@@ -19,6 +22,13 @@ export const MAX_CONCURRENT_RENDERS = 2;
 /** Close the browser after this long without a render. */
 const IDLE_MS = 5 * 60_000;
 const NAVIGATION_TIMEOUT_MS = 20_000;
+// Docker gives /dev/shm only 64 MB; harmless on desktop.
+const BASE_ARGS = ["--disable-dev-shm-usage"];
+
+export type BrowserLaunchCandidate = {
+  label: string;
+  options: LaunchOptions;
+};
 
 type Pool = {
   browser: Promise<Browser> | null;
@@ -36,20 +46,72 @@ function appOrigin(): string {
   return `http://localhost:${process.env.PORT ?? 3000}`;
 }
 
+/**
+ * Builds the ordered list of Chromium-compatible browsers to try (ADR-004):
+ * 1. Explicit `DOSSIER_CHROME_EXECUTABLE` path
+ * 2. Explicit `DOSSIER_PDF_CHANNEL` (`msedge` | `chrome` | `chromium`)
+ * 3. Desktop mode (`DOSSIER_DESKTOP=1`): system Edge/Chrome first (saves ~150 MB
+ *    from the desktop installer), then bundled Playwright Chromium as fallback
+ * 4. Standard web/Docker mode: bundled Playwright Chromium first (100% backward
+ *    compatible), then system Edge/Chrome as fallback
+ */
+export function resolveLaunchCandidates(
+  source: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): BrowserLaunchCandidate[] {
+  const executablePath = source.DOSSIER_CHROME_EXECUTABLE?.trim();
+  if (executablePath) {
+    return [{ label: `executable (${executablePath})`, options: { args: BASE_ARGS, executablePath } }];
+  }
+
+  const explicitChannel = source.DOSSIER_PDF_CHANNEL?.trim().toLowerCase();
+  if (explicitChannel === "msedge" || explicitChannel === "chrome" || explicitChannel === "chromium") {
+    return [
+      {
+        label: `channel:${explicitChannel}`,
+        options: explicitChannel === "chromium" ? { args: BASE_ARGS } : { args: BASE_ARGS, channel: explicitChannel },
+      },
+    ];
+  }
+
+  const msedge: BrowserLaunchCandidate = { label: "system Microsoft Edge", options: { args: BASE_ARGS, channel: "msedge" } };
+  const chrome: BrowserLaunchCandidate = { label: "system Google Chrome", options: { args: BASE_ARGS, channel: "chrome" } };
+  const bundled: BrowserLaunchCandidate = { label: "bundled Playwright Chromium", options: { args: BASE_ARGS } };
+
+  if (isDesktopMode(source)) {
+    return platform === "win32" ? [msedge, chrome, bundled] : [chrome, msedge, bundled];
+  }
+  return platform === "win32" ? [bundled, msedge, chrome] : [bundled, chrome, msedge];
+}
+
+async function launchBrowser(): Promise<Browser> {
+  const candidates = resolveLaunchCandidates();
+  const failures: string[] = [];
+
+  for (const candidate of candidates) {
+    try {
+      return await chromium.launch(candidate.options);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message.split("\n")[0] : String(error);
+      failures.push(`${candidate.label}: ${detail}`);
+    }
+  }
+
+  throw new Error(
+    `Dossier could not start a browser for PDF export (tried ${failures.join("; ")}). ` +
+      `Install Microsoft Edge or Google Chrome, or set DOSSIER_CHROME_EXECUTABLE.`,
+  );
+}
+
 function browser(): Promise<Browser> {
   if (!pool.browser) {
-    const launching = chromium
-      .launch({
-        // Docker gives /dev/shm only 64 MB.
-        args: ["--disable-dev-shm-usage"],
-      })
-      .then((launched) => {
-        // A crashed or closed browser is replaced on the next render.
-        launched.on("disconnected", () => {
-          if (pool.browser === launching) pool.browser = null;
-        });
-        return launched;
+    const launching = launchBrowser().then((launched) => {
+      // A crashed or closed browser is replaced on the next render.
+      launched.on("disconnected", () => {
+        if (pool.browser === launching) pool.browser = null;
       });
+      return launched;
+    });
     launching.catch(() => {
       if (pool.browser === launching) pool.browser = null;
     });

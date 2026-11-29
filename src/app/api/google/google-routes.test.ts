@@ -11,7 +11,12 @@ import { GET as connect } from "./connect/route";
 // Connecting Google (E15-1): the redirect to Google's consent page and the
 // way back, with Google's token endpoint mocked.
 
-const env = vi.hoisted(() => ({ DOSSIER_SECRET: "s".repeat(40), DOSSIER_GOOGLE_CLIENT_ID: "client" as string | undefined, DOSSIER_GOOGLE_CLIENT_SECRET: "secret" }));
+const env = vi.hoisted(() => ({
+  DOSSIER_SECRET: "s".repeat(40),
+  DOSSIER_GOOGLE_CLIENT_ID: "client" as string | undefined,
+  DOSSIER_GOOGLE_CLIENT_SECRET: "secret",
+  DOSSIER_DESKTOP: undefined as boolean | undefined,
+}));
 vi.mock("@/lib/env", () => ({ env }));
 // Nothing saved in Settings → Google: the client comes from the environment.
 vi.mock("@/lib/settings-data", () => ({ loadSettings: async () => ({ googleClientId: null, googleClientSecretEnc: null }) }));
@@ -25,9 +30,10 @@ const idToken = (email: string) => `h.${Buffer.from(JSON.stringify({ email })).t
 
 beforeEach(() => {
   env.DOSSIER_GOOGLE_CLIENT_ID = "client";
+  env.DOSSIER_DESKTOP = undefined;
   vi.mocked(getSession).mockResolvedValue({ persistent: false, issuedAt: new Date(), expiresAt: new Date() });
   vi.mocked(loadGoogleAccount).mockResolvedValue(null);
-  vi.mocked(saveGoogleAccount).mockReset().mockResolvedValue();
+  vi.mocked(saveGoogleAccount).mockReset().mockResolvedValue({ id: "acc-1", email: "jane@gmail.com" } as never);
   vi.mocked(exchangeCode).mockReset().mockResolvedValue({ access_token: "a", expires_in: 3600, refresh_token: "r", scope: "openid email", id_token: idToken("jane@gmail.com") });
 });
 
@@ -69,5 +75,16 @@ describe("GET /api/google/callback", () => {
     vi.mocked(getSession).mockResolvedValue(null);
     expect((await callback(request(`/api/google/callback?state=${state}&code=abc`))).headers.get("location")).toBe(`${origin}/login`);
     expect(saveGoogleAccount).not.toHaveBeenCalled();
+  });
+
+  it("accepts a system-browser callback in desktop mode when signed state is valid (ADR-007)", async () => {
+    env.DOSSIER_DESKTOP = true;
+    vi.mocked(getSession).mockResolvedValue(null);
+    const state = await signState("/settings?section=google");
+    const response = await callback(request(`/api/google/callback?state=${state}&code=abc`));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    expect(await response.text()).toContain("Google Connected");
+    expect(saveGoogleAccount).toHaveBeenCalledWith({ email: "jane@gmail.com", refreshToken: "r", scopes: "openid email" });
   });
 });

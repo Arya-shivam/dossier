@@ -49,7 +49,7 @@ const fake = vi.hoisted(() => {
 vi.mock("playwright-core", () => ({ chromium: { launch: fake.launch } }));
 vi.mock("@/lib/env", () => ({ env: { DOSSIER_SECRET: "a".repeat(32) } }));
 
-const { MAX_CONCURRENT_RENDERS, renderPdf } = await import("./render");
+const { MAX_CONCURRENT_RENDERS, renderPdf, resolveLaunchCandidates } = await import("./render");
 
 /** Lets the pages that are printing finish, one tick at a time. */
 async function settle() {
@@ -93,5 +93,34 @@ describe("renderPdf", () => {
     await settle();
     await rendering;
     expect(fake.state.launches).toBe(launches + 1);
+  });
+});
+
+describe("resolveLaunchCandidates (ADR-004)", () => {
+  it("honors explicit DOSSIER_CHROME_EXECUTABLE first", () => {
+    const candidates = resolveLaunchCandidates({ DOSSIER_CHROME_EXECUTABLE: "/usr/bin/chromium" }, "linux");
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].options.executablePath).toBe("/usr/bin/chromium");
+  });
+
+  it("prefers system Edge on Windows desktop and Chrome on macOS desktop before bundled Chromium", () => {
+    expect(resolveLaunchCandidates({ DOSSIER_DESKTOP: "1" }, "win32").map((c) => c.options.channel ?? "bundled")).toEqual([
+      "msedge",
+      "chrome",
+      "bundled",
+    ]);
+    expect(resolveLaunchCandidates({ DOSSIER_DESKTOP: "1" }, "darwin").map((c) => c.options.channel ?? "bundled")).toEqual([
+      "chrome",
+      "msedge",
+      "bundled",
+    ]);
+  });
+
+  it("keeps bundled Chromium first in standard web/Docker mode", () => {
+    expect(resolveLaunchCandidates({}, "linux").map((c) => c.options.channel ?? "bundled")).toEqual([
+      "bundled",
+      "chrome",
+      "msedge",
+    ]);
   });
 });

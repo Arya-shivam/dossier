@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { decodeSession, SESSION_COOKIE, sessionTokenOptions } from "@/lib/auth/session";
 import { contentSecurityPolicy, createNonce } from "@/lib/csp";
+import { isDesktopMode } from "@/lib/desktop-bootstrap";
 import { messages } from "@/lib/messages";
 import { PRINT_TOKEN_HEADER, verifyPrintToken } from "@/lib/pdf/print-token";
 
@@ -21,6 +22,13 @@ export async function proxy(request: NextRequest) {
   // The Claude connector (#221) brings its own credentials, an OAuth token,
   // which its routes check; they answer 404 while it's off.
   if (CONNECTOR_PATHS.test(pathname)) return NextResponse.next();
+  // Desktop launch handshake (ADR-005): verifies a one-time cryptographic token
+  // from the Tauri shell itself and answers 404 outside desktop mode.
+  if (pathname === "/api/desktop/session") return NextResponse.next();
+  // In desktop mode (ADR-007), Google OAuth runs in the user's system browser
+  // (which doesn't share cookies with WebView2); callback/route.ts verifies the
+  // signed 10-minute HS256 OAuth state JWT directly.
+  if (pathname === "/api/google/callback" && isDesktopMode()) return NextResponse.next();
 
   const session = await decodeSession(
     request.cookies.get(SESSION_COOKIE)?.value,
