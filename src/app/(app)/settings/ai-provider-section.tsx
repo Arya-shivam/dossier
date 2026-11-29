@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { AiProvider } from "@/generated/prisma/enums";
+import type { CodexProfileInfo } from "@/lib/ai/codex-options";
 import { API_KEY_UNREADABLE, PROVIDER_OPTIONS, providerOption, type AiSettingsView } from "@/lib/ai/provider-options";
 import { cn } from "@/lib/cn";
 import { useAutosave } from "@/hooks/use-autosave";
@@ -40,7 +41,13 @@ const SENT_TO_HOSTED =
  * picking a card or a model right away, typing once you pause. The key is
  * saved when you leave its field and never shown again.
  */
-export function AiProviderSection({ initial }: { initial: AiSettingsView }) {
+export function AiProviderSection({
+  initial,
+  codexProfiles = [],
+}: {
+  initial: AiSettingsView;
+  codexProfiles?: CodexProfileInfo[];
+}) {
   const track = useTrackSave();
   const [provider, setProvider] = useState(initial.provider);
   const [baseUrl, setBaseUrl] = useState(initial.baseUrl);
@@ -52,6 +59,7 @@ export function AiProviderSection({ initial }: { initial: AiSettingsView }) {
   const [connection, setConnection] = useState<Connection>({ status: "untested" });
   const [modelList, setModelList] = useState<ModelList>({ loading: true });
   const option = providerOption(provider);
+  const isCodex = provider === "CODEX";
 
   const reloadModels = () => {
     setModelList({ loading: true });
@@ -96,9 +104,10 @@ export function AiProviderSection({ initial }: { initial: AiSettingsView }) {
 
   const chooseProvider = (next: AiProvider) => {
     const nextOption = providerOption(next);
+    const defaultCodex = next === "CODEX" ? codexProfiles[0] : undefined;
     setProvider(next);
-    setBaseUrl(nextOption.defaultUrl);
-    setModel(nextOption.defaultModel);
+    setBaseUrl(defaultCodex?.dir ?? nextOption.defaultUrl);
+    setModel(defaultCodex?.defaultModel || nextOption.defaultModel);
     setOtherModel(false);
     setUrlLeft(false);
     setKeyInput("");
@@ -175,28 +184,52 @@ export function AiProviderSection({ initial }: { initial: AiSettingsView }) {
       )}
 
       <Card className="grid grid-cols-1 gap-x-[18px] gap-y-5 sm:grid-cols-2">
-        <Input
-          className="sm:col-span-2"
-          label="Server address"
-          inputClassName="font-mono text-[13.5px]"
-          value={baseUrl}
-          placeholder={option.urlPlaceholder}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(event) => {
-            setBaseUrl(event.target.value);
-            changed();
-          }}
-          onBlur={() => {
-            setUrlLeft(true);
-            flush();
-          }}
-          hint={
-            urlLeft && baseUrl.trim() && !looksLikeUrl(baseUrl)
-              ? "Start the address with http:// or https://."
-              : option.urlHint
-          }
-        />
+        {isCodex && codexProfiles.length > 0 ? (
+          <Select
+            className="sm:col-span-2"
+            label="Codex account (`CODEX_HOME`)"
+            value={baseUrl || codexProfiles[0]!.dir}
+            onChange={(event) => {
+              const dir = event.target.value;
+              setBaseUrl(dir);
+              changed();
+              setSaveNow((count) => count + 1);
+            }}
+            hint="Detected signed-in Codex CLI profiles on this machine. Switch anytime with 1 click."
+          >
+            {codexProfiles.map((profile) => (
+              <option key={profile.dir} value={profile.dir}>
+                {profile.label}
+              </option>
+            ))}
+            {baseUrl && !codexProfiles.some((p) => p.dir === baseUrl) && (
+              <option value={baseUrl}>{baseUrl}</option>
+            )}
+          </Select>
+        ) : (
+          <Input
+            className="sm:col-span-2"
+            label={isCodex ? "Codex profile directory (`CODEX_HOME`)" : "Server address"}
+            inputClassName="font-mono text-[13.5px]"
+            value={baseUrl}
+            placeholder={option.urlPlaceholder}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => {
+              setBaseUrl(event.target.value);
+              changed();
+            }}
+            onBlur={() => {
+              setUrlLeft(true);
+              flush();
+            }}
+            hint={
+              !isCodex && urlLeft && baseUrl.trim() && !looksLikeUrl(baseUrl)
+                ? "Start the address with http:// or https://."
+                : option.urlHint
+            }
+          />
+        )}
 
         <div className="flex flex-col gap-2.5">
           <Select

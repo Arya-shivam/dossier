@@ -84,6 +84,19 @@ export const PROVIDER_OPTIONS: readonly {
     defaultModel: "mistral-medium-latest",
     apiKey: { label: "API key" },
   },
+  {
+    value: AiProvider.CODEX,
+    name: "Codex CLI",
+    vendor: null,
+    description: "Uses your signed-in local Codex CLI account via headless `codex exec`.",
+    tag: "Local CLI · Codex subscription · no API key",
+    local: true,
+    defaultUrl: "",
+    urlPlaceholder: "C:\\Users\\you\\.codex",
+    urlHint: "Pick which local Codex CLI profile (`CODEX_HOME`) to run with.",
+    defaultModel: "gpt-6-luna",
+    apiKey: null,
+  },
 ];
 
 export function providerOption(provider: AiProvider) {
