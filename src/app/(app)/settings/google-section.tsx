@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { useTrackSave } from "@/components/save-tracker";
+import { SyncRangePicker } from "@/components/sync-range-picker";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -14,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
 import { checkInbox, disconnectGoogleAccount, saveGoogleClient, saveGoogleSettings, setPrimaryGoogleAccountAction } from "@/lib/google/actions";
 import { cn } from "@/lib/cn";
+import type { SyncRangeInput } from "@/lib/sync-range";
 
 import { SettingsSectionIntro } from "./settings-screen";
 
@@ -105,6 +107,7 @@ export function GoogleSection({
   const [timeZone, setTimeZone] = useState(initial.workTimeZone ?? "");
   const [calendarId, setCalendarId] = useState(initial.calendarId);
   const [disconnectTarget, setDisconnectTarget] = useState<{ id?: string; email: string } | null>(null);
+  const [syncRange, setSyncRange] = useState<SyncRangeInput>({ preset: "14d" });
   const [checking, startChecking] = useTransition();
 
   const change = (next: Partial<GoogleSettings>) => {
@@ -131,7 +134,7 @@ export function GoogleSection({
 
   const checkNow = () =>
     startChecking(async () => {
-      toastResult(await checkInbox({}));
+      toastResult(await checkInbox({ range: syncRange }));
       router.refresh();
     });
 
@@ -156,7 +159,7 @@ export function GoogleSection({
   return (
     <>
       <SettingsSectionIntro title="Google">
-        Connect one or more Gmail accounts to sync useful emails, rescue job replies from Spam, send cold outreach & applications, and keep interviews in step with Google Calendar. Dossier always asks before sending anything.
+        Connect one or more Gmail accounts to sync useful emails, rescue job replies from Spam, send cold outreach & applications, and keep interviews in step with Google Calendar. Almanac always asks before sending anything.
       </SettingsSectionIntro>
 
       <Card className="flex flex-col gap-4">
@@ -214,7 +217,7 @@ export function GoogleSection({
         ) : (
           <div className="flex flex-col items-start gap-3">
             <p className="text-sm text-muted">
-              You&apos;ll sign in on Google&apos;s own page and choose what Dossier may do. Tokens are stored encrypted on your server and
+              You&apos;ll sign in on Google&apos;s own page and choose what Almanac may do. Tokens are stored encrypted on your server and
               never leave it, except to talk to Google. You can connect multiple Gmail accounts.
             </p>
             <a href="/api/google/connect?add=1" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
@@ -276,6 +279,12 @@ export function GoogleSection({
                       </option>
                     ))}
                   </Select>
+                  <SyncRangePicker
+                    value={syncRange}
+                    onChange={setSyncRange}
+                    disabled={checking}
+                    ariaLabel="Gmail settings sync range"
+                  />
                   <Button variant="secondary" onClick={checkNow} disabled={checking}>
                     {checking ? "Checking…" : "Check now"}
                   </Button>
@@ -373,7 +382,7 @@ export function GoogleSection({
         open={disconnectTarget !== null}
         onOpenChange={(open) => !open && setDisconnectTarget(null)}
         title={`Disconnect ${disconnectTarget?.email ?? "Google"}?`}
-        description="Dossier's access is revoked at Google. Mail already in Dossier stays; nothing new comes in from this account until you connect it again."
+        description="Almanac's access is revoked at Google. Mail already in Almanac stays; nothing new comes in from this account until you connect it again."
         confirmLabel="Disconnect"
         onConfirm={() => void disconnect()}
       />
@@ -495,7 +504,7 @@ function ClientCard({ initial, connected }: { initial: GoogleClientView; connect
           hint={view.idState === "env" ? "From DOSSIER_GOOGLE_CLIENT_ID · type one to save it here" : undefined}
           spellCheck={false}
           autoComplete="off"
-          inputClassName="font-mono text-[13.5px]"
+          inputClassName="font-mono text-control"
           onChange={(event) => setId(event.target.value)}
           onBlur={saveId}
           onKeyDown={(event) => {

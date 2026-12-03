@@ -19,6 +19,7 @@ import { prisma } from "@/lib/prisma";
 import { loadProfile } from "@/lib/profile-data";
 import { applySecretChange, GITHUB_CLIENT_SECRET } from "@/lib/secrets";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
+import { resolveSyncWindow, syncRangeSchema } from "@/lib/sync-range";
 
 import { runNightlyBriefingNow } from "./schedule";
 
@@ -26,22 +27,27 @@ const refreshAll = () => revalidatePath("/", "layout");
 
 // ─── Nightly briefing & local paths ──────────────────────────────────────────
 
-export const runNightlyBriefingAction = action(z.object({}), async (_, { toast }) => {
-  const result = await runNightlyBriefingNow();
-  refreshAll();
-  if (!result) {
-    toast("Nightly briefing sync is already running.");
-    return null;
-  }
-  if (result.problems.length > 0) {
-    toast(`Briefing synced with notices: ${result.problems[0]}`);
-  } else {
-    toast(
-      `Synced: ${result.github.commits} commits, ${result.learning.youtubeCount + result.learning.vaultCount} study items, ${result.bookmarks.imported} new bookmarks.`,
-    );
-  }
-  return result;
-});
+export const runNightlyBriefingAction = action(
+  z.object({ range: syncRangeSchema.optional() }),
+  async ({ range }, { toast }) => {
+    const result = await runNightlyBriefingNow(range);
+    refreshAll();
+    if (!result) {
+      toast("Nightly briefing sync is already running.");
+      return null;
+    }
+    const window = resolveSyncWindow(range, { defaultDays: 7, maxDays: 90 });
+    const rangeNote = window.isExplicit ? ` (${window.label})` : "";
+    if (result.problems.length > 0) {
+      toast(`Briefing synced${rangeNote} with notices: ${result.problems[0]}`);
+    } else {
+      toast(
+        `Synced${rangeNote}: ${result.github.commits} commits, ${result.learning.youtubeCount + result.learning.vaultCount} study items, ${result.bookmarks.imported} new bookmarks.`,
+      );
+    }
+    return result;
+  },
+);
 
 export const saveNightlySettingsAction = action(
   z.strictObject({
@@ -134,12 +140,17 @@ export const updateGitHubRepoConfigAction = action(
   },
 );
 
-export const syncGitHubWorkAction = action(z.object({}), async (_, { toast }) => {
-  const result = await syncGitHubWork();
-  refreshAll();
-  toast(`GitHub synced: ${result.commits} commits, ${result.openPrs} open PRs, ${result.openIssues} issues.`);
-  return result;
-});
+export const syncGitHubWorkAction = action(
+  z.object({ range: syncRangeSchema.optional() }),
+  async ({ range }, { toast }) => {
+    const result = await syncGitHubWork({ range });
+    refreshAll();
+    const window = resolveSyncWindow(range, { defaultDays: 7, maxDays: 90 });
+    const rangeNote = window.isExplicit ? ` (${window.label})` : "";
+    toast(`GitHub synced${rangeNote}: ${result.commits} commits, ${result.openPrs} open PRs, ${result.openIssues} issues.`);
+    return result;
+  },
+);
 
 // ─── Cold outreach ───────────────────────────────────────────────────────────
 
@@ -203,17 +214,82 @@ export const updateColdEmailAction = action(
   },
 );
 
-export const sendColdEmailAction = action(z.object({ id: z.string().min(1) }), async ({ id }, { toast }) => {
-  try {
-    await sendColdEmail(id);
-    refreshAll();
-    toast("Cold email sent via Gmail. Replies will be tracked automatically.");
-    return null;
-  } catch (error) {
-    if (error instanceof GoogleError) throw new ActionError(error.message);
-    throw error;
-  }
-});
+export const sendColdEmailAction = action(
+  z.object({ id: z.string().min(1), attachBaseResume: z.boolean().optional() }),
+  async ({ id, attachBaseResume }, { toast }) => {
+    try {
+      const { attachedResume } = await sendColdEmail(id, { attachBaseResume });
+      refreshAll();
+      toast(
+        attachedResume
+          ? `Cold email sent via Gmail with ${attachedResume} attached.`
+          : "Cold email sent via Gmail. Replies will be tracked automatically.",
+      );
+      return null;
+    } catch (error) {
+      if (error instanceof GoogleError) throw new ActionError(error.message);
+      throw error;
+    }
+  },
+);
+
+/** Creates (or updates) a cold email and sends it immediately via connected Gmail in one step. */
+export const sendDirectColdEmailAction = action(
+  z.strictObject({
+    id: z.string().min(1).optional(),
+    googleAccountId: z.string().min(1).optional(),
+    toName: z.string().trim().max(150).default(""),
+    toEmail: z.email("Enter a valid recipient email address."),
+    company: z.string().trim().max(150).default(""),
+    role: z.string().trim().max(150).default(""),
+    subject: z.string().trim().min(1, "Add a subject line first.").max(300),
+    body: z.string().trim().min(1, "Write a short message first.").max(15_000),
+    notes: z.string().trim().max(2_000).default(""),
+    followUpDays: z.number().int().min(1).max(30).optional(),
+    attachBaseResume: z.boolean().default(false),
+    bookmarkId: z.string().min(1).optional(),
+    markBookmarkDone: z.boolean().default(false),
+  }),
+  async ({ id, followUpDays, attachBaseResume, bookmarkId, markBookmarkDone, ...data }, { toast }) => {
+    const followUpAt = followUpDays ? new Date(Date.now() + followUpDays * 86_400_000) : null;
+    const recordData = {
+      googleAccountId: data.googleAccountId || null,
+      toName: data.toName,
+      toEmail: data.toEmail.toLowerCase(),
+      company: data.company,
+      role: data.role,
+      subject: data.subject,
+      body: data.body,
+      notes: data.notes,
+      followUpAt,
+    };
+
+    const record = id
+      ? await prisma.coldEmail.update({ where: { id }, data: recordData })
+      : await prisma.coldEmail.create({ data: recordData });
+
+    try {
+      const { attachedResume } = await sendColdEmail(record.id, { attachBaseResume });
+      if (bookmarkId && markBookmarkDone) {
+        await prisma.xBookmark
+          .updateMany({ where: { id: bookmarkId }, data: { status: BookmarkStatus.DONE, snoozedUntil: null } })
+          .catch(() => {});
+      }
+      refreshAll();
+      toast(
+        attachedResume
+          ? `Sent via Gmail with ${attachedResume} attached.`
+          : "Email sent via Gmail. Replies will be tracked automatically.",
+      );
+      return { id: record.id, attachedResume };
+    } catch (error) {
+      // Keep the saved draft so the user never loses what they wrote if Gmail fails.
+      refreshAll();
+      if (error instanceof GoogleError) throw new ActionError(`${error.message} (Draft saved.)`);
+      throw error;
+    }
+  },
+);
 
 export const deleteColdEmailAction = action(z.object({ id: z.string().min(1) }), async ({ id }, { toast }) => {
   await prisma.coldEmail.deleteMany({ where: { id } });
@@ -323,34 +399,43 @@ export const deleteLearningGoalAction = action(z.object({ id: z.string().min(1) 
   return null;
 });
 
-export const syncLearningHistoryAction = action(z.object({}), async (_, { toast }) => {
-  const result = await syncLearningHistory();
-  refreshAll();
-  if (!result.available) toast(result.error ?? "Could not read Chrome History.");
-  else {
-    const noiseNote = result.filteredNoise > 0 ? ` (${result.filteredNoise} clutter dropped by Jev)` : "";
-    toast(
-      `Scanned ${result.scannedCount} Chrome visits (7d): ${result.vaultCount} study pages, ${result.youtubeCount} study videos${noiseNote}.`,
-    );
-  }
-  return result;
-});
+export const syncLearningHistoryAction = action(
+  z.object({ range: syncRangeSchema.optional() }),
+  async ({ range }, { toast }) => {
+    const result = await syncLearningHistory({ range });
+    refreshAll();
+    if (!result.available) toast(result.error ?? "Could not read Chrome History.");
+    else {
+      const noiseNote = result.filteredNoise > 0 ? ` (${result.filteredNoise} clutter dropped by Jev)` : "";
+      toast(
+        `Scanned ${result.scannedCount} Chrome visits (${result.windowLabel}): ${result.vaultCount} study pages, ${result.youtubeCount} study videos${noiseNote}.`,
+      );
+    }
+    return result;
+  },
+);
 
-// ─── X Bookmarks (Field Theory) ──────────────────────────────────────────────
+// ─── X Bookmarks (Field Theory) ───────────────────────────────────────────────
 
 export const syncBookmarksAction = action(
-  z.object({ runCli: z.boolean().default(true), reclassify: z.boolean().default(false) }),
-  async ({ runCli, reclassify }, { toast }) => {
-    const result = await syncXBookmarks({ runCli, reclassify });
+  z.object({
+    runCli: z.boolean().default(true),
+    reclassify: z.boolean().default(false),
+    range: syncRangeSchema.optional(),
+  }),
+  async ({ runCli, reclassify, range }, { toast }) => {
+    const result = await syncXBookmarks({ runCli, reclassify, range });
     refreshAll();
+    const window = resolveSyncWindow(range, { defaultDays: 14, maxDays: 90 });
+    const rangeNote = window.isExplicit ? ` (${window.label})` : "";
     if (result.error) toast(result.error);
     else if (reclassify) {
       const label = result.classifier === "jev" ? "Jev" : result.classifier === "llm" ? "AI" : "rules";
       const clutterNote = result.filteredClutter > 0 ? `, ${result.filteredClutter} clutter archived` : "";
-      toast(`Re-classified ${result.classified} bookmarks with ${label}${clutterNote} (${result.totalUnread} unread).`);
+      toast(`Re-classified ${result.classified} bookmarks${rangeNote} with ${label}${clutterNote} (${result.totalUnread} unread).`);
     } else {
       const clutterNote = result.filteredClutter > 0 ? `, ${result.filteredClutter} clutter archived` : "";
-      toast(`X Bookmarks synced: ${result.imported} new, ${result.classified} classified${clutterNote} (${result.totalUnread} unread).`);
+      toast(`X Bookmarks synced${rangeNote}: ${result.imported} new, ${result.classified} classified${clutterNote} (${result.totalUnread} unread).`);
     }
     return result;
   },

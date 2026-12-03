@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { PageHeader } from "@/components/page-header";
+import { SyncRangePicker } from "@/components/sync-range-picker";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -20,6 +21,7 @@ import {
   toggleLearningGoalAction,
 } from "@/lib/daily-briefing/actions";
 import type { ChromeProfileInfo, ChromeVisit } from "@/lib/learning/chrome-history";
+import type { SyncRangeInput } from "@/lib/sync-range";
 
 type LearningDigestView = {
   day: string;
@@ -72,6 +74,7 @@ export function LearningScreen({
   const router = useRouter();
   const [busy, startBusy] = useTransition();
   const [profilePath, setProfilePath] = useState(selectedChromePath);
+  const [syncRange, setSyncRange] = useState<SyncRangeInput>({ preset: "7d" });
 
   const [goalTitle, setGoalTitle] = useState("");
   const [goalTopic, setGoalTopic] = useState("");
@@ -83,7 +86,7 @@ export function LearningScreen({
 
   const syncNow = () =>
     startBusy(async () => {
-      toastResult(await syncLearningHistoryAction({}));
+      toastResult(await syncLearningHistoryAction({ range: syncRange }));
       router.refresh();
     });
 
@@ -93,7 +96,8 @@ export function LearningScreen({
       const res = toastResult(await saveNightlySettingsAction({ chromeHistoryPath: nextPath }));
       if (res.ok) {
         const chosen = chromeProfiles.find((p) => p.historyPath === nextPath);
-        toast(chosen ? `Chrome sync profile set to ${chosen.label}.` : "Updated Chrome profile path.");
+        toast(chosen ? `Switched to ${chosen.label} — syncing history…` : "Updated Chrome profile — syncing history…");
+        toastResult(await syncLearningHistoryAction({ range: syncRange }));
         router.refresh();
       }
     });
@@ -160,14 +164,14 @@ export function LearningScreen({
   return (
     <>
       <PageHeader
-        title="Learning & Vault"
-        description="Your weekly focus goals, favorite learning websites, and nightly AI study recap from local Chrome history (YouTube + Vault domains only)."
+        title="Learning"
+        description={`${goals.filter((g) => !g.done).length} open goals${digest ? ` · ${digest.youtube.length} study videos and ${digest.vaultPages.length} vault pages, ${digest.day}` : ""}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {chromeProfiles.length > 0 && (
               <Select
                 aria-label="Chrome profile to sync"
-                className="w-[260px]"
+                className="w-[240px]"
                 value={knownProfile ? chromeProfiles.find((p) => p.historyPath.toLowerCase() === profilePath.toLowerCase())!.historyPath : profilePath}
                 disabled={busy}
                 onChange={(e) => selectProfile(e.target.value)}
@@ -180,6 +184,12 @@ export function LearningScreen({
                 {!knownProfile && profilePath && <option value={profilePath}>Custom: {profilePath}</option>}
               </Select>
             )}
+            <SyncRangePicker
+              value={syncRange}
+              onChange={setSyncRange}
+              disabled={busy}
+              ariaLabel="Chrome learning sync range"
+            />
             <Link href="/settings?section=github" className={buttonClassName("secondary", "md")}>
               Chrome path
             </Link>
@@ -217,7 +227,7 @@ export function LearningScreen({
 
           <p className="text-sm leading-relaxed text-ink">
             {digest?.summary ??
-              "Dossier safely copies your local Chrome History database to a temp file, filters strictly to YouTube and the websites in your Learning Vault below, and drops entertainment videos with AI."}
+              "Almanac safely copies your local Chrome History database to a temp file, filters strictly to YouTube and the websites in your Learning Vault below, and drops entertainment videos with AI."}
           </p>
 
           {digest?.suggestedNextStep && (
@@ -227,7 +237,7 @@ export function LearningScreen({
             </div>
           )}
 
-          {digest && digest.studyHighlights.length > 0 && (
+          {digest && digest.studyHighlights.length > 0 && digest.vaultPages.length + digest.youtube.length === 0 && (
             <ul className="flex flex-col gap-1.5 border-t border-line pt-3 text-sm text-ink">
               {digest.studyHighlights.map((item, idx) => (
                 <li key={idx} className="flex gap-2">
@@ -241,7 +251,7 @@ export function LearningScreen({
           {digest && (digest.vaultPages.length > 0 || digest.youtube.length > 0) && (
             <div className="grid grid-cols-1 gap-4 border-t border-line pt-4 md:grid-cols-2">
               <div className="flex flex-col gap-2">
-                <h3 className="text-meta font-medium tracking-wide text-muted uppercase">Vault Pages Read</h3>
+                <h3 className="text-sm font-medium text-ink">Vault pages read</h3>
                 {digest.vaultPages.length === 0 ? (
                   <p className="text-meta text-muted">No visits to your Learning Vault domains in the last 36 hours.</p>
                 ) : (
@@ -267,12 +277,12 @@ export function LearningScreen({
               </div>
 
               <div className="flex flex-col gap-2">
-                <h3 className="text-meta font-medium tracking-wide text-muted uppercase">Study YouTube Videos</h3>
+                <h3 className="text-sm font-medium text-ink">Study videos</h3>
                 {digest.youtube.length === 0 ? (
                   <p className="text-meta text-muted">No tech/learning YouTube videos kept from the last 36 hours.</p>
                 ) : (
                   <ul className="flex flex-col gap-1.5">
-                    {digest.youtube.map((v, idx) => (
+                    {digest.youtube.slice(0, 6).map((v, idx) => (
                       <li key={idx} className="text-sm">
                         <a
                           href={v.url}
@@ -286,6 +296,25 @@ export function LearningScreen({
                     ))}
                   </ul>
                 )}
+                {digest.youtube.length > 6 && (
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-meta font-medium text-muted hover:text-ink">Show {digest.youtube.length - 6} more</summary>
+                    <ul className="mt-1.5 flex flex-col gap-1.5">
+                      {digest.youtube.slice(6).map((v, idx) => (
+                      <li key={idx + 6} className="text-sm">
+                        <a
+                          href={v.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-medium text-ink underline-offset-2 hover:underline"
+                        >
+                          {v.title}
+                        </a>
+                      </li>
+                    ))}
+                    </ul>
+                  </details>
+                )}
               </div>
             </div>
           )}
@@ -297,7 +326,7 @@ export function LearningScreen({
           <Card className="flex flex-col gap-4">
             <div className="flex items-baseline justify-between gap-2">
               <div>
-                <h2 className="text-[15px] font-medium">Weekly Focus Goals</h2>
+                <h2 className="text-field font-medium">Weekly Focus Goals</h2>
                 <p className="text-meta text-muted">Manual topics you want to finish this week (used to guide your AI study recap).</p>
               </div>
               <span className="text-meta text-muted">{openCount} active</span>
@@ -356,7 +385,7 @@ export function LearningScreen({
           <Card className="flex flex-col gap-4">
             <div className="flex items-baseline justify-between gap-2">
               <div>
-                <h2 className="text-[15px] font-medium">Learning Website Vault</h2>
+                <h2 className="text-field font-medium">Learning Website Vault</h2>
                 <p className="text-meta text-muted">
                   Quick-launch your favorite study sites. Chrome History sync only tracks YouTube plus domains saved here.
                 </p>

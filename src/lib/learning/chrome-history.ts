@@ -156,11 +156,15 @@ export async function readChromeLearningHistory({
   historyPath,
   vaultDomains,
   sinceHours = 168,
+  sinceMs,
+  untilMs,
   includeGeneralCandidates = false,
 }: {
   historyPath?: string | null;
   vaultDomains: { domain: string; topic: string }[];
   sinceHours?: number;
+  sinceMs?: number;
+  untilMs?: number;
   includeGeneralCandidates?: boolean;
 }): Promise<{ visits: ChromeVisit[]; pathUsed: string; available: boolean; scannedCount: number; error?: string }> {
   const source = historyPath?.trim() || defaultChromeHistoryPath();
@@ -182,16 +186,28 @@ export async function readChromeLearningHistory({
     const { DatabaseSync } = await import("node:sqlite");
     const db = new DatabaseSync(copyPath, { open: true, readOnly: true });
     try {
-      const cutoff = msToChromeMicrosBigInt(Date.now() - sinceHours * 60 * 60 * 1000);
-      const rows = db
-        .prepare(
-          `SELECT url, title, ((last_visit_time / 1000) - ${CHROME_EPOCH_OFFSET_MS}) AS last_visit_ms
-           FROM urls
-           WHERE last_visit_time >= ?
-           ORDER BY last_visit_time DESC
-           LIMIT 5000`,
-        )
-        .all(cutoff) as { url: string; title: string; last_visit_ms: number }[];
+      const cutoff = msToChromeMicrosBigInt(sinceMs ?? Date.now() - sinceHours * 60 * 60 * 1000);
+      const rows = (
+        untilMs !== undefined
+          ? db
+              .prepare(
+                `SELECT url, title, ((last_visit_time / 1000) - ${CHROME_EPOCH_OFFSET_MS}) AS last_visit_ms
+                 FROM urls
+                 WHERE last_visit_time >= ? AND last_visit_time <= ?
+                 ORDER BY last_visit_time DESC
+                 LIMIT 5000`,
+              )
+              .all(cutoff, msToChromeMicrosBigInt(untilMs))
+          : db
+              .prepare(
+                `SELECT url, title, ((last_visit_time / 1000) - ${CHROME_EPOCH_OFFSET_MS}) AS last_visit_ms
+                 FROM urls
+                 WHERE last_visit_time >= ?
+                 ORDER BY last_visit_time DESC
+                 LIMIT 5000`,
+              )
+              .all(cutoff)
+      ) as { url: string; title: string; last_visit_ms: number }[];
 
       const vaultMap = new Map<string, string>();
       for (const entry of vaultDomains) {

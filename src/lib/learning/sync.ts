@@ -11,6 +11,7 @@ import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
+import { resolveSyncWindow, type SyncRangeInput } from "@/lib/sync-range";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 
 import { readChromeLearningHistory, type ChromeVisit } from "./chrome-history";
@@ -28,15 +29,23 @@ export type LearningSyncResult = {
   vaultCount: number;
   scannedCount: number;
   filteredNoise: number;
+  windowLabel: string;
   error?: string;
 };
 
 /**
- * Reads local Chrome History (YouTube + Learning Vault sites + optional Jev auto-discovered tech pages over the last 7 days),
+ * Reads local Chrome History (YouTube + Learning Vault sites + optional Jev auto-discovered tech pages over the selected window),
  * filters out entertainment/clutter via Jev System 1 (and/or System 2 LLM), combines with weekly goals,
  * and stores today's LEARNING DailyDigest.
  */
-export async function syncLearningHistory({ signal }: { signal?: AbortSignal } = {}): Promise<LearningSyncResult> {
+export async function syncLearningHistory({
+  signal,
+  range,
+}: {
+  signal?: AbortSignal;
+  range?: SyncRangeInput;
+} = {}): Promise<LearningSyncResult> {
+  const window = resolveSyncWindow(range, { defaultDays: 7, maxDays: 90 });
   const [settings, resources, goals, timeZone, jevConfig] = await Promise.all([
     loadSettings(),
     prisma.learningResource.findMany({ orderBy: { createdAt: "asc" } }),
@@ -49,7 +58,8 @@ export async function syncLearningHistory({ signal }: { signal?: AbortSignal } =
   const read = await readChromeLearningHistory({
     historyPath,
     vaultDomains: resources.map((r) => ({ domain: r.domain, topic: r.topic })),
-    sinceHours: 168,
+    sinceMs: window.since.getTime(),
+    untilMs: window.hasUpperBound ? window.until.getTime() : undefined,
     includeGeneralCandidates: Boolean(jevConfig.apiKey),
   });
 
@@ -114,15 +124,15 @@ export async function syncLearningHistory({ signal }: { signal?: AbortSignal } =
     ? `Chrome history unavailable (${read.error ?? "not found"}). Showing your manual weekly goals.`
     : studyPages.length === 0 && filteredYoutube.length === 0
       ? resources.length === 0 && !jevConfig.apiKey
-        ? `Scanned ${read.scannedCount} Chrome visits in the last 7 days — 0 YouTube watch videos found, and your Learning Vault has no websites added yet. Add study sites below or connect Jev in Settings → AI provider for automatic study detection.`
-        : `Scanned ${read.scannedCount} Chrome visits in the last 7 days — no study videos or learning pages matched${filteredNoise > 0 ? ` (${filteredNoise} non-study items filtered out by Jev)` : ""}.`
-      : `Over the last 7 days: ${studyPages.length} study ${studyPages.length === 1 ? "page" : "pages"} and ${filteredYoutube.length} study YouTube ${filteredYoutube.length === 1 ? "video" : "videos"}${filteredNoise > 0 ? ` (${filteredNoise} clutter items filtered by Jev)` : ""} from ${read.scannedCount} Chrome visits.`;
+        ? `Scanned ${read.scannedCount} Chrome visits (${window.label}) — 0 YouTube watch videos found, and your Learning Vault has no websites added yet. Add study sites below or connect Jev in Settings → AI provider for automatic study detection.`
+        : `Scanned ${read.scannedCount} Chrome visits (${window.label}) — no study videos or learning pages matched${filteredNoise > 0 ? ` (${filteredNoise} non-study items filtered out by Jev)` : ""}.`
+      : `Over ${window.label}: ${studyPages.length} study ${studyPages.length === 1 ? "page" : "pages"} and ${filteredYoutube.length} study YouTube ${filteredYoutube.length === 1 ? "video" : "videos"}${filteredNoise > 0 ? ` (${filteredNoise} clutter items filtered by Jev)` : ""} from ${read.scannedCount} Chrome visits.`;
 
   if ((studyPages.length > 0 || filteredYoutube.length > 0) && (await isAiConfigured())) {
     try {
       const provider = await getAiProvider();
       const answer = await provider.complete({
-        system: `You summarize a software engineer's last 7 days of self-study from Chrome history (YouTube watch history + study websites) and active weekly learning goals.
+        system: `You summarize a software engineer's self-study over ${window.label} from Chrome history (YouTube watch history + study websites) and active weekly learning goals.
 - Keep ONLY genuine learning/tech/career/engineering YouTube videos in usefulYoutubeUrls (drop music, vlogs, comedy, gaming, sports, random entertainment).
 - Write a crisp 1–2 sentence summary of what they actually studied this week.
 - Return 2–6 concise studyHighlights bullets.
@@ -213,6 +223,7 @@ export async function syncLearningHistory({ signal }: { signal?: AbortSignal } =
     vaultCount: studyPages.length,
     scannedCount: read.scannedCount,
     filteredNoise,
+    windowLabel: window.label,
     error: read.error,
   };
 }

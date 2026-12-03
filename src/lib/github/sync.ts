@@ -8,6 +8,7 @@ import { isAiConfigured } from "@/lib/ai/config";
 import { dayOf } from "@/lib/calendar-view";
 import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
+import { resolveSyncWindow, type SyncRangeInput } from "@/lib/sync-range";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 
 import { decryptGitHubToken } from "./oauth";
@@ -70,7 +71,9 @@ type GhEvent = {
   repo?: { name: string };
   payload?: {
     ref?: string;
+    ref_type?: string;
     head?: string;
+    before?: string;
     commits?: { sha: string; message: string }[];
   };
 };
@@ -97,23 +100,114 @@ function inferArea(fullName: string, defaultArea: WorkArea): WorkArea {
   return defaultArea;
 }
 
+/**
+ * Extracts recently active branches and pushed head SHAs from a user's GitHub Events feed.
+ * Handles both `PushEvent` (where private/org repos often omit `payload.commits` and only send
+ * `ref` + `head`) and `CreateEvent` (newly created feature branches).
+ */
+export function collectEventBranchesAndHeads(
+  events: readonly GhEvent[],
+  sinceIso: string,
+  untilIso?: string,
+): {
+  branchesByRepo: Map<string, Set<string>>;
+  pushedHeadsByRepo: Map<string, Set<string>>;
+} {
+  const branchesByRepo = new Map<string, Set<string>>();
+  const pushedHeadsByRepo = new Map<string, Set<string>>();
+
+  const addBranch = (repoName: string, ref: string | undefined) => {
+    const branch = ref?.replace(/^refs\/heads\//, "").trim();
+    if (!branch) return;
+    const key = repoName.toLowerCase();
+    const set = branchesByRepo.get(key) ?? new Set<string>();
+    set.add(branch);
+    branchesByRepo.set(key, set);
+  };
+
+  for (const ev of events) {
+    if (ev.created_at < sinceIso || (untilIso && ev.created_at > untilIso) || !ev.repo?.name) continue;
+    const fullName = ev.repo.name;
+    if (ev.type === "PushEvent") {
+      addBranch(fullName, ev.payload?.ref);
+      const head = ev.payload?.head?.trim();
+      if (head) {
+        const key = fullName.toLowerCase();
+        const heads = pushedHeadsByRepo.get(key) ?? new Set<string>();
+        heads.add(head.toLowerCase());
+        pushedHeadsByRepo.set(key, heads);
+      }
+    } else if (ev.type === "CreateEvent" && ev.payload?.ref_type === "branch") {
+      addBranch(fullName, ev.payload?.ref);
+    }
+  }
+
+  return { branchesByRepo, pushedHeadsByRepo };
+}
+
+/**
+ * Decides whether a commit belongs to the developer syncing `accountUsername`.
+ * Supports multi-account workflows where someone pushes with an office GitHub account
+ * (e.g. `@iamaryaHK`) while their local `git config user.email` resolves to their personal
+ * GitHub handle (e.g. `@Arya-shivam`).
+ */
+export function isCommitAttributedToAccount(
+  commit: GhCommit,
+  {
+    knownLogins,
+    knownEmails,
+    pushedHeads,
+    isOwnedByAccount,
+  }: {
+    knownLogins: ReadonlySet<string>;
+    knownEmails: ReadonlySet<string>;
+    pushedHeads: ReadonlySet<string>;
+    isOwnedByAccount: boolean;
+  },
+): boolean {
+  const authorLogin = commit.author?.login?.toLowerCase();
+  const committerLogin = commit.committer?.login?.toLowerCase();
+  const authorEmail = commit.commit.author?.email?.trim().toLowerCase();
+  const shaLower = commit.sha.toLowerCase();
+
+  if (pushedHeads.has(shaLower)) return true;
+  if (authorLogin && knownLogins.has(authorLogin)) return true;
+  if (committerLogin && knownLogins.has(committerLogin)) return true;
+  if (authorEmail && knownEmails.has(authorEmail)) return true;
+  if (isOwnedByAccount && !authorLogin) return true;
+  return false;
+}
+
 const LOOKBACK_DAYS = 7;
 
 /**
- * Syncs the last 7 days of commits (across default AND feature branches via PushEvents,
- * commit search, and repo branches), open PRs, and open issues across all connected GitHub
- * accounts, splits them into OFFICE vs PERSONAL, and generates today's WORK DailyDigest.
+ * Syncs commits over the selected range (default 7 days; across default AND feature branches via PushEvents,
+ * CreateEvents, open PR commits, commit search, and repo branches), open PRs, and open issues
+ * across all connected GitHub accounts, splits them into OFFICE vs PERSONAL, and generates
+ * today's WORK DailyDigest.
  */
-export async function syncGitHubWork({ signal }: { signal?: AbortSignal } = {}): Promise<WorkSyncResult> {
+export async function syncGitHubWork({
+  signal,
+  range,
+}: {
+  signal?: AbortSignal;
+  range?: SyncRangeInput;
+} = {}): Promise<WorkSyncResult> {
   const accounts = await prisma.gitHubAccount.findMany({
     include: { repos: true },
     orderBy: { createdAt: "asc" },
   });
   if (accounts.length === 0) return { accounts: 0, commits: 0, openPrs: 0, openIssues: 0 };
 
-  const sinceDate = new Date(Date.now() - LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
-  const sinceIso = sinceDate.toISOString();
-  const sinceDay = sinceIso.slice(0, 10);
+  const window = resolveSyncWindow(range, { defaultDays: LOOKBACK_DAYS, maxDays: 90 });
+  const sinceIso = window.sinceIso;
+  const untilIso = window.hasUpperBound ? window.untilIso : undefined;
+  const sinceDay = window.sinceDay;
+  const untilDay = window.untilDay;
+  const commitDateFilter = window.hasUpperBound
+    ? `committer-date:${sinceDay}..${untilDay}`
+    : `committer-date:>=${sinceDay}`;
+  const allConnectedUsernames = new Set(accounts.map((a) => a.username.toLowerCase()));
   const activities: RepoActivity[] = [];
   let totalCommits = 0;
   let totalPrs = 0;
@@ -124,6 +218,8 @@ export async function syncGitHubWork({ signal }: { signal?: AbortSignal } = {}):
     try {
       const token = decryptGitHubToken(account.accessTokenEnc);
       const userLower = account.username.toLowerCase();
+      const knownLogins = new Set<string>(allConnectedUsernames);
+      const knownEmails = new Set<string>();
       const repoConfigMap = new Map(account.repos.map((r) => [r.fullName.toLowerCase(), r]));
 
       // 1. Fetch recently pushed repos, user events (catches ALL feature branches!),
@@ -137,7 +233,7 @@ export async function syncGitHubWork({ signal }: { signal?: AbortSignal } = {}):
         ghFetch<GhEvent[]>(token, `/users/${encodeURIComponent(account.username)}/events?per_page=100`, signal).catch(() => []),
         ghFetch<{ items: GhCommitSearchItem[] }>(
           token,
-          `/search/commits?q=${encodeURIComponent(`author:${account.username} committer-date:>=${sinceDay}`)}&sort=committer-date&order=desc&per_page=100`,
+          `/search/commits?q=${encodeURIComponent(`author:${account.username} ${commitDateFilter}`)}&sort=committer-date&order=desc&per_page=100`,
           signal,
         ).catch(() => ({ items: [] })),
         ghFetch<{ items: GhSearchItem[] }>(
@@ -194,17 +290,24 @@ export async function syncGitHubWork({ signal }: { signal?: AbortSignal } = {}):
         totalCommits++;
       };
 
-      // A. Collect commits from PushEvents across ALL branches (including feature/dev/staging branches)
-      const pushedBranchesByRepo = new Map<string, Set<string>>();
+      const learnAuthorIdentity = (commit: GhCommit) => {
+        const login = commit.author?.login?.toLowerCase();
+        if (login) knownLogins.add(login);
+        const email = commit.commit.author?.email?.trim().toLowerCase();
+        if (email && !email.endsWith("users.noreply.github.com")) knownEmails.add(email);
+      };
+
+      const repoNameFromUrl = (repositoryUrl: string) => {
+        const idx = repositoryUrl.indexOf("/repos/");
+        return idx >= 0 ? repositoryUrl.slice(idx + 7) : repositoryUrl;
+      };
+
+      // A. Collect branches, pushed head SHAs, and inline commits from PushEvents + CreateEvents
+      const { branchesByRepo: pushedBranchesByRepo, pushedHeadsByRepo } = collectEventBranchesAndHeads(events, sinceIso, untilIso);
+
       for (const ev of events) {
-        if (ev.type !== "PushEvent" || ev.created_at < sinceIso || !ev.repo?.name) continue;
+        if (ev.type !== "PushEvent" || ev.created_at < sinceIso || (untilIso && ev.created_at > untilIso) || !ev.repo?.name) continue;
         const fullName = ev.repo.name;
-        const ref = ev.payload?.ref?.replace(/^refs\/heads\//, "");
-        if (ref) {
-          const set = pushedBranchesByRepo.get(fullName.toLowerCase()) ?? new Set<string>();
-          set.add(ref);
-          pushedBranchesByRepo.set(fullName.toLowerCase(), set);
-        }
         for (const c of ev.payload?.commits ?? []) {
           addCommit(fullName, {
             sha: c.sha,
@@ -215,7 +318,31 @@ export async function syncGitHubWork({ signal }: { signal?: AbortSignal } = {}):
         }
       }
 
-      // B. Collect commits from GitHub Commit Search (covers repos/branches indexed by author)
+      // B. Collect open PRs & their recent commits (directly captures feature-branch commits even when
+      //    pushed with a work account while authored under a personal git email!)
+      for (const pr of prsRes.items) {
+        const fullName = repoNameFromUrl(pr.repository_url);
+        const entry = ensureRepo(fullName);
+        entry.openPrs.push({ number: pr.number, title: pr.title, url: pr.html_url, updatedAt: pr.updated_at });
+        totalPrs++;
+
+        if (!signal?.aborted) {
+          const prCommits = await ghFetch<GhCommit[]>(token, `/repos/${fullName}/pulls/${pr.number}/commits?per_page=30`, signal).catch(() => []);
+          for (const c of prCommits) {
+            learnAuthorIdentity(c);
+            const date = c.commit.author?.date ?? "";
+            if (date && (date < sinceIso || (untilIso && date > untilIso))) continue;
+            addCommit(fullName, {
+              sha: c.sha,
+              message: c.commit.message,
+              date,
+              url: c.html_url,
+            });
+          }
+        }
+      }
+
+      // C. Collect commits from GitHub Commit Search (covers repos/branches indexed by author)
       for (const item of searchedCommits.items) {
         const fullName = item.repository?.full_name;
         if (!fullName) continue;
@@ -227,61 +354,53 @@ export async function syncGitHubWork({ signal }: { signal?: AbortSignal } = {}):
         });
       }
 
-      // C. Collect commits from recently pushed repos (default branch + pushed/recent branches)
-      //    Catches private/org repos and commits authored under a local git email not linked to GitHub.
+      // D. Collect commits from recently pushed repos (default branch + pushed/created feature branches)
+      //    Catches private/org repos (where PushEvents omit payload.commits) and cross-account local git emails.
       for (const repo of activeRepos) {
         if (signal?.aborted) break;
+        const repoKey = repo.full_name.toLowerCase();
         const isOwnedByAccount = repo.owner?.login?.toLowerCase() === userLower;
+        const pushedHeads = pushedHeadsByRepo.get(repoKey) ?? new Set<string>();
         const branchSet = new Set<string>();
+        for (const b of pushedBranchesByRepo.get(repoKey) ?? []) branchSet.add(b);
         if (repo.default_branch) branchSet.add(repo.default_branch);
-        for (const b of pushedBranchesByRepo.get(repo.full_name.toLowerCase()) ?? []) branchSet.add(b);
 
-        // If we haven't seen any commits yet on this recently-pushed repo, inspect its branches too
+        // If we haven't discovered feature branches from events yet, inspect a few repo branches too
         if (branchSet.size <= 1) {
           const branches = await ghFetch<GhBranch[]>(token, `/repos/${repo.full_name}/branches?per_page=8`, signal).catch(() => []);
           for (const b of branches.slice(0, 5)) branchSet.add(b.name);
         }
 
+        // First pass: fetch commits per branch and learn local author identity from any commit SHA this account pushed.
+        const branchCommits: GhCommit[] = [];
+        const untilParam = untilIso ? `&until=${encodeURIComponent(untilIso)}` : "";
         for (const branch of Array.from(branchSet).slice(0, 6)) {
           if (signal?.aborted) break;
           const commits = await ghFetch<GhCommit[]>(
             token,
-            `/repos/${repo.full_name}/commits?sha=${encodeURIComponent(branch)}&since=${encodeURIComponent(sinceIso)}&per_page=30`,
+            `/repos/${repo.full_name}/commits?sha=${encodeURIComponent(branch)}&since=${encodeURIComponent(sinceIso)}${untilParam}&per_page=30`,
             signal,
           ).catch(() => []);
-
           for (const c of commits) {
-            const authorLogin = c.author?.login?.toLowerCase();
-            const committerLogin = c.committer?.login?.toLowerCase();
-            const isMine =
-              authorLogin === userLower ||
-              committerLogin === userLower ||
-              (isOwnedByAccount && !authorLogin); // local git email unlinked on personal repo
-            if (!isMine) continue;
-            addCommit(repo.full_name, {
-              sha: c.sha,
-              message: c.commit.message,
-              date: c.commit.author?.date ?? "",
-              url: c.html_url,
-            });
+            if (pushedHeads.has(c.sha.toLowerCase())) learnAuthorIdentity(c);
+            branchCommits.push(c);
           }
+        }
+
+        for (const c of branchCommits) {
+          if (!isCommitAttributedToAccount(c, { knownLogins, knownEmails, pushedHeads, isOwnedByAccount })) continue;
+          addCommit(repo.full_name, {
+            sha: c.sha,
+            message: c.commit.message,
+            date: c.commit.author?.date ?? "",
+            url: c.html_url,
+          });
         }
       }
 
       // Sort commits newest-first inside each repo
       for (const entry of repoMap.values()) {
         entry.commits.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-      }
-
-      const repoNameFromUrl = (repositoryUrl: string) => {
-        const idx = repositoryUrl.indexOf("/repos/");
-        return idx >= 0 ? repositoryUrl.slice(idx + 7) : repositoryUrl;
-      };
-
-      for (const pr of prsRes.items) {
-        const entry = ensureRepo(repoNameFromUrl(pr.repository_url));
-        entry.openPrs.push({ number: pr.number, title: pr.title, url: pr.html_url, updatedAt: pr.updated_at });
-        totalPrs++;
       }
 
       for (const issue of issuesRes.items) {
@@ -319,11 +438,21 @@ export async function syncGitHubWork({ signal }: { signal?: AbortSignal } = {}):
   // Sort repos by most recent activity / commit count
   activities.sort((a, b) => b.commits.length + b.openPrs.length - (a.commits.length + a.openPrs.length));
 
-  await buildWorkDigest(activities, { accounts: accounts.length, commits: totalCommits, openPrs: totalPrs, openIssues: totalIssues }, signal);
+  await buildWorkDigest(
+    activities,
+    { accounts: accounts.length, commits: totalCommits, openPrs: totalPrs, openIssues: totalIssues },
+    window.label,
+    signal,
+  );
   return { accounts: accounts.length, commits: totalCommits, openPrs: totalPrs, openIssues: totalIssues };
 }
 
-async function buildWorkDigest(activities: RepoActivity[], counts: WorkSyncResult, signal?: AbortSignal): Promise<void> {
+async function buildWorkDigest(
+  activities: RepoActivity[],
+  counts: WorkSyncResult,
+  windowLabel: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const timeZone = await lastKnownTimeZone();
   const today = dayOf(new Date(), timeZone);
   const office = activities.filter((a) => a.area === WorkArea.OFFICE);
@@ -334,8 +463,8 @@ async function buildWorkDigest(activities: RepoActivity[], counts: WorkSyncResul
 
   let summary =
     counts.commits > 0 || counts.openPrs > 0 || counts.openIssues > 0
-      ? `Last 7 days: ${officeCommits} office commits, ${personalCommits} personal commits, ${counts.openPrs} open PRs, and ${counts.openIssues} open issues across ${counts.accounts} GitHub ${counts.accounts === 1 ? "account" : "accounts"}.`
-      : "No GitHub commits, open PRs, or assigned issues in the last 7 days.";
+      ? `Synced (${windowLabel}): ${officeCommits} office commits, ${personalCommits} personal commits, ${counts.openPrs} open PRs, and ${counts.openIssues} open issues across ${counts.accounts} GitHub ${counts.accounts === 1 ? "account" : "accounts"}.`
+      : `No GitHub commits, open PRs, or assigned issues found (${windowLabel}).`;
 
   let officeHighlights = office.map((r) => `${r.fullName}: ${r.commits.length} commits${r.openPrs.length ? `, ${r.openPrs.length} open PRs` : ""}${r.commits[0] ? ` — latest: ${r.commits[0].message}` : ""}`);
   let personalHighlights = personal.map((r) => `${r.fullName}: ${r.commits.length} commits${r.openPrs.length ? `, ${r.openPrs.length} open PRs` : ""}${r.commits[0] ? ` — latest: ${r.commits[0].message}` : ""}`);

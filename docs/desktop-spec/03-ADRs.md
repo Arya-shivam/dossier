@@ -283,3 +283,26 @@ Open OAuth flows (both **Google** and **GitHub**) in the **system browser** retu
 ### Trade-offs & Revisit Trigger
 - **Trade-off:** Because `<DOSSIER_DATA_DIR>/base-resume.pdf` is stored on disk (like backups) and excluded from JSON data exports, moving to a new machine requires re-uploading the PDF (while Profile/Applications/Themes still export/import in JSON).
 - **Revisit if:** Users want to manage multiple named Base Resume PDFs (e.g., Backend vs. Full-Stack variants) and pick which PDF variant to attach per cold email.
+
+---
+
+## ADR-012: Unified Sync Date/Range Selection & Categorized, Filterable Inbox UX
+
+- **Status:** Accepted
+- **Context:**
+  1. **Hardcoded lookback windows across syncs:** Previously, GitHub Work (`7d`), Chrome Learning (`168h`), Gmail first backfill (`14d` / `historyId` thereafter), and X Bookmarks (last `250` JSONL lines) each used fixed, unchangeable lookbacks. Users wanting to pull last month's emails, inspect a specific sprint's GitHub commits, or check yesterday's Chrome study history had no way to pick a timeframe or custom date range.
+  2. **Inbox legibility & unlinked-email clutter:** Once `gmailScope = "all"` became the default (ADR-011), `/inbox` began showing useful general emails (`important`, `personal`, `finance`, `security`) alongside job replies. Showing a permanent `Choose application… + Link + Not job-related` form under every unlinked email cluttered non-job emails (and confused users with 0 tracked applications), while emails lacked visible category tags, category filter tabs, search, and sort controls.
+
+### Decisions & Rationale
+
+1. **Single Shared Range Contract (`src/lib/sync-range.ts`) + Reusable `SyncRangePicker` Across Every Sync**
+   - **Decision:** Introduce one Zod-validated `SyncRangeInput` (`1d`, `3d`, `7d`, `14d`, `30d`, `60d`, `90d`, or `custom` `fromDate`/`toDate`, clamped to 90 days) and a single `resolveSyncWindow()` helper shared by Gmail, GitHub, Chrome Learning, X Bookmarks, and Dashboard Morning Briefing syncs, paired with a compact reusable `SyncRangePicker` placed next to every sync trigger in the app.
+   - **Why:** Prevents drift in date boundary math (such as Gmail's exclusive `before:` operator needing `+1 day`, reversed custom dates, or Chrome's WebKit microsecond epoch conversion), keeps background automated polling fast and incremental (`isExplicit === false`), and gives users one consistent mental model across every page.
+
+2. **Categorized, Filterable, Sortable Inbox with Progressive-Disclosure Application Linking**
+   - **Decision:** Normalize and render visible category tags (`Job / Application`, `Cold Outreach`, `Important`, `Personal`, `Finance`, `Security`, `Inbox`, `Noise / Promo`) + reply-kind badges (`Interview`, `Offer`, `Question`, etc.) on every email card; add category filter tabs (including an inspectable `Filtered noise` tab backed by `loadInbox().noise`), search, multi-account filter, and sort selector (`Newest`, `Oldest`, `Category`, `Sender A–Z`); and tuck `Choose application… + Link` behind a collapsible `Link to app` toggle (hidden when no applications exist) while adding inline body expand (`Show email`), `Mark done`, and `Hide`.
+   - **Why:** Makes the `gmailScope = "all"` inbox immediately scannable by intent, gives transparency into what Jev System 1 auto-filtered as noise, and keeps job-application thread linking one click away without visually polluting everyday emails.
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** Explicit manual Gmail range syncs cap fetched message IDs at `120` per pass (and clamp max lookback to `90` days) to stay safely inside Gmail's per-user quota and avoid long blocking server actions; custom historical ranges also leave the live `historyId` cursor unchanged when an upper bound (`toDate`) is set so background polling continues uninterrupted.
+- **Revisit if:** Users want persisted per-page default sync ranges across reloads (e.g., saving preferred lookback in `localStorage` or `Setting`) or bulk multi-select actions (`Mark all read` / `Dismiss selected`) in `/inbox`.

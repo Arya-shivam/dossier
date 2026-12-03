@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { PageContainer, PageHeader } from "@/components/page-header";
+import { SyncRangePicker } from "@/components/sync-range-picker";
 import { toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,6 +16,7 @@ import { WorkArea } from "@/generated/prisma/enums";
 import { cn } from "@/lib/cn";
 import { syncGitHubWorkAction, updateGitHubRepoConfigAction } from "@/lib/daily-briefing/actions";
 import type { RepoActivity } from "@/lib/github/sync";
+import type { SyncRangeInput } from "@/lib/sync-range";
 
 type AccountView = {
   id: string;
@@ -49,6 +51,7 @@ export function WorkScreen({ accounts, digest }: { accounts: AccountView[]; dige
     initialArea === "office" || initialArea === "personal" ? initialArea : "split",
   );
   const [busy, startBusy] = useTransition();
+  const [syncRange, setSyncRange] = useState<SyncRangeInput>({ preset: "7d" });
   const [expandedRepos, setExpandedRepos] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>(() =>
     Object.fromEntries(accounts.flatMap((a) => a.repos.map((r) => [r.id, r.nextStep]))),
@@ -56,7 +59,7 @@ export function WorkScreen({ accounts, digest }: { accounts: AccountView[]; dige
 
   const syncNow = () =>
     startBusy(async () => {
-      toastResult(await syncGitHubWorkAction({}));
+      toastResult(await syncGitHubWorkAction({ range: syncRange }));
       router.refresh();
     });
 
@@ -91,11 +94,17 @@ export function WorkScreen({ accounts, digest }: { accounts: AccountView[]; dige
   return (
     <>
       <PageHeader
-        title="Work & Personal"
-        description="Office (internship / HK) and Personal GitHub activity kept cleanly separated."
+        title="Work"
+        description={digest ? `${digest.officeCommits} office and ${digest.personalCommits} personal commits · ${digest.openPrs} open PRs · ${digest.openIssues} open issues` : "Office and personal GitHub activity, side by side."}
         actions={
           accounts.length > 0 ? (
             <div className="flex flex-wrap items-center gap-2">
+              <SyncRangePicker
+                value={syncRange}
+                onChange={setSyncRange}
+                disabled={busy}
+                ariaLabel="GitHub sync range"
+              />
               <Link href="/settings?section=github" className={buttonClassName("secondary", "md")}>
                 Accounts ({accounts.length})
               </Link>
@@ -103,11 +112,7 @@ export function WorkScreen({ accounts, digest }: { accounts: AccountView[]; dige
                 {busy ? "Syncing…" : "Sync GitHub"}
               </Button>
             </div>
-          ) : (
-            <Link href="/settings?section=github" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
-              Connect GitHub accounts
-            </Link>
-          )
+          ) : undefined
         }
       />
 
@@ -116,10 +121,10 @@ export function WorkScreen({ accounts, digest }: { accounts: AccountView[]; dige
           <Card className="flex flex-col items-start gap-3">
             <h2 className="text-section text-ink">Connect your GitHub accounts</h2>
             <p className="max-w-[640px] text-sm leading-relaxed text-muted">
-              Link your personal and office/internship GitHub accounts. Every night at 12:00 AM, Dossier summarizes commits, open PRs, and issues split cleanly into Office vs Personal.
+              Add your office and personal accounts. Each night Almanac sums up their commits, pull requests and issues.
             </p>
             <Link href="/settings?section=github" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
-              Go to Settings → GitHub &amp; Nightly
+              Connect GitHub accounts
             </Link>
           </Card>
         ) : (

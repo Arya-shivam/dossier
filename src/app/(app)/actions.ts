@@ -15,7 +15,7 @@ export const rememberDashboardPeriod = action(z.object({ period: z.enum(["30d", 
   return null;
 });
 
-/** Days without news before "Worth a look" suggests a follow-up (E9-9). */
+/** Days without news before "Needs you today" suggests a follow-up (E9-9). */
 export const rememberQuietDays = action(z.object({ days: z.number().int().min(1).max(60) }), async ({ days }) => {
   await saveSettings({ quietDays: days });
   return null;

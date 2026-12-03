@@ -19,6 +19,7 @@ export type EmailView = {
   fromSpam?: boolean;
   useful?: boolean | null;
   category?: string | null;
+  coldEmailId?: string | null;
   accountEmail?: string | null;
   kind: ReplyKind | null;
   summary: string;
@@ -44,6 +45,7 @@ const SELECT = {
   fromSpam: true,
   useful: true,
   category: true,
+  coldEmailId: true,
   kind: true,
   summary: true,
   questions: true,
@@ -87,33 +89,58 @@ export async function loadConversation(applicationId: string): Promise<EmailView
 export type Inbox = {
   /** Linked replies still waiting for an answer, newest first. */
   waiting: EmailView[];
-  /** Mail not linked to an application yet. */
+  /** Mail not linked to an application yet (useful, unclassified, cold replies, or rescued from spam). */
   unmatched: EmailView[];
   /** The latest replies that need nothing, for the record. */
   updates: EmailView[];
+  /** Recently synced mail marked as noise by AI, available under the Noise filter tab. */
+  noise?: EmailView[];
 };
 
 export async function loadInbox(): Promise<Inbox> {
-  const [waiting, unmatched, updates] = await Promise.all([
+  const [waiting, unmatched, updates, noise] = await Promise.all([
     prisma.emailMessage.findMany({
       where: { direction: "INCOMING", applicationId: { not: null }, handledAt: null, dismissedAt: null },
       orderBy: { sentAt: "desc" },
       select: SELECT,
     }),
     prisma.emailMessage.findMany({
-      where: { direction: "INCOMING", applicationId: null, dismissedAt: null },
+      where: {
+        direction: "INCOMING",
+        applicationId: null,
+        dismissedAt: null,
+        OR: [{ useful: true }, { useful: null }, { coldEmailId: { not: null } }, { fromSpam: true }],
+      },
       orderBy: { sentAt: "desc" },
-      take: 50,
+      take: 120,
       select: SELECT,
     }),
     prisma.emailMessage.findMany({
       where: { direction: "INCOMING", applicationId: { not: null }, handledAt: { not: null }, dismissedAt: null },
       orderBy: { sentAt: "desc" },
-      take: 20,
+      take: 30,
+      select: SELECT,
+    }),
+    prisma.emailMessage.findMany({
+      where: {
+        direction: "INCOMING",
+        applicationId: null,
+        coldEmailId: null,
+        fromSpam: false,
+        useful: false,
+        dismissedAt: null,
+      },
+      orderBy: { sentAt: "desc" },
+      take: 50,
       select: SELECT,
     }),
   ]);
-  return { waiting: waiting.map(view), unmatched: unmatched.map(view), updates: updates.map(view) };
+  return {
+    waiting: waiting.map(view),
+    unmatched: unmatched.map(view),
+    updates: updates.map(view),
+    noise: noise.map(view),
+  };
 }
 
 /** How many replies wait for an answer or a link: the sidebar's count. */

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -17,6 +18,7 @@ import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
+import { resolveSyncWindow, type SyncRangeInput } from "@/lib/sync-range";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 
 const execFileAsync = promisify(execFile);
@@ -95,23 +97,88 @@ export function parseFieldTheoryLine(line: string): ParsedBookmark | null {
   };
 }
 
-/** Runs `ft sync --no-media` if the Field Theory CLI is installed on PATH. */
-async function tryRunFieldTheoryCli(): Promise<{ ran: boolean; note?: string }> {
-  const cmd = process.platform === "win32" ? "ft.cmd" : "ft";
+const FT_SYNC_ARGS = ["sync", "--no-media", "--yes", "--max-minutes", "3"] as const;
+const FT_SYNC_TIMEOUT_MS = 180_000;
+
+export type FieldTheoryCliCommand = {
+  source: "bundled" | "path";
+  command: string;
+  args: string[];
+};
+
+/**
+ * Resolves how to invoke Field Theory CLI (`ft`):
+ * 1. Bundled sidecar CLI via `DOSSIER_FIELDTHEORY_CLI` (set by Dossier Desktop's Tauri shell)
+ *    executed directly by Dossier's own bundled portable Node (`process.execPath`) — zero shell,
+ *    zero global `npm i -g fieldtheory` required.
+ * 2. Sibling sidecar tools path (`../tools/node_modules/fieldtheory/bin/ft.mjs`) if running
+ *    inside a staged desktop sidecar without the env var set.
+ * 3. System PATH fallback (`ft.cmd` / `ft`) for Docker / self-hosted installs.
+ */
+export function resolveFieldTheoryCliCommand({
+  cliEnvPath,
+  execPath = process.execPath,
+  cwd = process.cwd(),
+  platform = process.platform,
+  fileExists = existsSync,
+}: {
+  cliEnvPath?: string | null;
+  execPath?: string;
+  cwd?: string;
+  platform?: NodeJS.Platform;
+  fileExists?: (filePath: string) => boolean;
+} = {}): FieldTheoryCliCommand {
+  const candidates = [
+    cliEnvPath?.trim() || null,
+    path.resolve(cwd, "..", "tools", "node_modules", "fieldtheory", "bin", "ft.mjs"),
+    path.resolve(cwd, "src-tauri", "resources", "sidecar", "tools", "node_modules", "fieldtheory", "bin", "ft.mjs"),
+  ].filter((candidate): candidate is string => Boolean(candidate));
+
+  for (const scriptPath of candidates) {
+    if (fileExists(scriptPath)) {
+      return {
+        source: "bundled",
+        command: execPath,
+        args: [scriptPath, ...FT_SYNC_ARGS],
+      };
+    }
+  }
+
+  return {
+    source: "path",
+    command: platform === "win32" ? "ft.cmd" : "ft",
+    args: [...FT_SYNC_ARGS],
+  };
+}
+
+/** Runs `ft sync --no-media --yes --max-minutes 3` using the bundled desktop CLI first, else PATH. */
+async function tryRunFieldTheoryCli(): Promise<{ ran: boolean; source: "bundled" | "path" | "none"; note?: string }> {
+  const resolved = resolveFieldTheoryCliCommand({ cliEnvPath: env.DOSSIER_FIELDTHEORY_CLI });
   try {
-    await execFileAsync(cmd, ["sync", "--no-media"], { timeout: 90_000, windowsHide: true });
-    return { ran: true };
+    await execFileAsync(resolved.command, resolved.args, {
+      timeout: FT_SYNC_TIMEOUT_MS,
+      windowsHide: true,
+    });
+    return { ran: true, source: resolved.source };
   } catch (error) {
-    // Fallback to plain `ft` on Windows if `.cmd` wasn't found.
-    if (process.platform === "win32") {
+    // On Windows PATH installs where `ft.cmd` isn't found directly, fall back once via shell for `ft`.
+    if (resolved.source === "path" && process.platform === "win32") {
       try {
-        await execFileAsync("ft", ["sync", "--no-media"], { timeout: 90_000, windowsHide: true, shell: true });
-        return { ran: true };
+        await execFileAsync("ft", [...FT_SYNC_ARGS], {
+          timeout: FT_SYNC_TIMEOUT_MS,
+          windowsHide: true,
+          shell: true,
+        });
+        return { ran: true, source: "path" };
       } catch (inner) {
-        return { ran: false, note: inner instanceof Error ? inner.message : "ft CLI not found" };
+        return { ran: false, source: "none", note: inner instanceof Error ? inner.message : "ft CLI not found" };
       }
     }
-    return { ran: false, note: error instanceof Error ? error.message : "ft CLI not found" };
+    return {
+      ran: false,
+      source: resolved.source,
+      note: error instanceof Error ? error.message : "Field Theory CLI sync failed",
+    };
   }
 }
 
@@ -156,16 +223,19 @@ export type BookmarkSyncResult = {
 export async function syncXBookmarks({
   runCli = true,
   reclassify = false,
+  range,
   signal,
 }: {
   runCli?: boolean;
   reclassify?: boolean;
+  range?: SyncRangeInput;
   signal?: AbortSignal;
 } = {}): Promise<BookmarkSyncResult> {
+  const window = resolveSyncWindow(range, { defaultDays: 14, maxDays: 90 });
   const [settings, timeZone, jevConfig] = await Promise.all([loadSettings(), lastKnownTimeZone(), loadJevConfig()]);
   const jsonlPath = settings.fieldTheoryPath ?? env.DOSSIER_FIELDTHEORY_PATH ?? defaultFieldTheoryPath();
 
-  const cli = runCli ? await tryRunFieldTheoryCli() : { ran: false };
+  const cli = runCli ? await tryRunFieldTheoryCli() : { ran: false, source: "none" as const };
   let imported = 0;
   let error: string | undefined;
 
@@ -173,11 +243,22 @@ export async function syncXBookmarks({
     try {
       await stat(/*turbopackIgnore: true*/ jsonlPath);
       const content = await readFile(/*turbopackIgnore: true*/ jsonlPath, "utf8");
-      const parsed = content
+      const allParsed = content
         .split(/\r?\n/)
         .map(parseFieldTheoryLine)
-        .filter((item): item is ParsedBookmark => item !== null)
-        .slice(-250); // Keep most recent 250 lines per sync pass
+        .filter((item): item is ParsedBookmark => item !== null);
+
+      const parsed = window.isExplicit
+        ? allParsed
+            .filter((item) => {
+              if (!item.bookmarkedAt) return !window.hasUpperBound;
+              const ts = item.bookmarkedAt.getTime();
+              if (ts < window.since.getTime()) return false;
+              if (window.hasUpperBound && ts > window.until.getTime()) return false;
+              return true;
+            })
+            .slice(-500)
+        : allParsed.slice(-250); // Keep most recent 250 lines on default nightly pass
 
       const existingIds = new Set(
         (
@@ -204,7 +285,10 @@ export async function syncXBookmarks({
       }
     } catch {
       if (!reclassify) {
-        error = `Field Theory cache not found at ${jsonlPath}. Install with "npm i -g fieldtheory" and run "ft sync --no-media".`;
+        error =
+          cli.source === "bundled"
+            ? `Field Theory cache not found at ${jsonlPath}. Make sure you're signed into X in Chrome, then click Sync Field Theory now.`
+            : `Field Theory cache not found at ${jsonlPath}. Install with "npm i -g fieldtheory" and run "ft sync --no-media".`;
       }
     }
   }
@@ -214,8 +298,16 @@ export async function syncXBookmarks({
   let filteredClutter = 0;
   let classifier: BookmarkSyncResult["classifier"] = "none";
 
+  const dateWhere = window.isExplicit
+    ? {
+        bookmarkedAt: window.hasUpperBound
+          ? { gte: window.since, lte: window.until }
+          : { gte: window.since },
+      }
+    : {};
+
   const targets = await prisma.xBookmark.findMany({
-    where: reclassify ? {} : { category: "" },
+    where: reclassify ? dateWhere : { category: "", ...dateWhere },
     orderBy: { bookmarkedAt: "desc" },
     take: jevConfig.apiKey ? (reclassify ? 150 : 100) : 25,
   });

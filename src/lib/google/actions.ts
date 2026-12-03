@@ -7,6 +7,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { ApplicationStatus } from "@/generated/prisma/enums";
 import { action, ActionError } from "@/lib/action";
 import { isAiConfigured } from "@/lib/ai/config";
+import { isJevConfigured } from "@/lib/ai/jev";
 import { draftReplyJob, replyJobKey } from "@/lib/jobs/draft-reply";
 import { findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
 import { prisma } from "@/lib/prisma";
@@ -14,6 +15,7 @@ import { applySecretChange, GOOGLE_CLIENT_SECRET } from "@/lib/secrets";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { statusInfo } from "@/lib/status";
 import { applyStatusChange } from "@/lib/status-changes";
+import { resolveSyncWindow, syncRangeSchema } from "@/lib/sync-range";
 
 import { disconnectGoogle, googleConnection, setPrimaryGoogleAccount } from "./account";
 import { proposeSlots, scheduleInterview } from "./availability";
@@ -21,7 +23,7 @@ import { GoogleError } from "./errors";
 import { loadGoogleClientConfig } from "./oauth";
 import { sendApplicationEmail, sendReply } from "./send";
 import { formatSlot } from "./slots";
-import { checkInboxNow, readReply } from "./sync";
+import { checkInboxNow, classifyEmailWithJev, readReply } from "./sync";
 
 // Gmail and Calendar from the app (E15). Google's failures reach the user as
 // their own message; every send is a separate, confirmed request.
@@ -70,11 +72,16 @@ export const saveGoogleSettings = action(
   }),
   async ({ workTimeZone, workDays, ...changes }) => {
     if (changes.workStart && changes.workEnd && changes.workStart >= changes.workEnd) throw new ActionError("The working day has to end after it starts.");
+    const previous = changes.gmailScope === "all" ? await loadSettings() : null;
     await saveSettings({
       ...changes,
       ...(workDays ? { workDays: [...new Set(workDays)].sort() } : {}),
       ...(workTimeZone === undefined ? {} : { workTimeZone: workTimeZone || null }),
     });
+    // Switching from "known" to "all" should backfill recent inbox mail on the next check instead of starting from the old tip.
+    if (changes.gmailScope === "all" && previous?.gmailScope !== "all") {
+      await prisma.googleAccount.updateMany({ data: { historyId: null } });
+    }
     return null;
   },
 );
@@ -129,14 +136,20 @@ export const setPrimaryGoogleAccountAction = action(z.object({ accountId: z.stri
 });
 
 /** "Check now" in the inbox, dashboard, and Settings. */
-export const checkInbox = action(z.object({}), async (_, { toast }) => {
-  const result = await google(checkInboxNow);
+export const checkInbox = action(z.object({ range: syncRangeSchema.optional() }), async ({ range }, { toast }) => {
+  const result = await google(() => checkInboxNow(range));
   refreshEverything();
+  const window = resolveSyncWindow(range, { defaultDays: 14, maxDays: 90 });
+  const rangeNote = window.isExplicit ? ` (${window.label})` : "";
   if (!result) toast("Already checking. It'll be done in a moment.");
-  else if (result.kept === 0) toast("Nothing new across your Gmail accounts.");
+  else if (result.kept === 0 && result.read > 0) {
+    toast(`Classified ${result.read} previously synced ${result.read === 1 ? "email" : "emails"}${rangeNote}.`);
+  } else if (result.kept === 0 && result.fetched > 0) {
+    toast(`Checked ${result.fetched} ${result.fetched === 1 ? "email" : "emails"}${rangeNote} — none matched your current Gmail filter.`);
+  } else if (result.kept === 0) toast(`Nothing new across your Gmail accounts${rangeNote}.`);
   else {
     const spamNote = result.rescuedFromSpam > 0 ? ` (${result.rescuedFromSpam} rescued from Spam!)` : "";
-    toast(`${result.kept} new ${result.kept === 1 ? "email" : "emails"} synced${spamNote}`);
+    toast(`${result.kept} new ${result.kept === 1 ? "email" : "emails"} synced${rangeNote}${spamNote}`);
   }
   return result;
 });
@@ -229,10 +242,16 @@ export const dismissEmail = action(z.object({ emailId: z.string().min(1) }), asy
   return null;
 });
 
-/** "Read again": the AI reads a mail it couldn't before. */
+/** "Read again": reads a mail with the configured System 2 provider, or Jev System 1 if only Jev is configured. */
 export const rereadEmail = action(z.object({ emailId: z.string().min(1) }), async ({ emailId }) => {
-  if (!(await isAiConfigured())) throw new ActionError("That needs an AI provider. Choose one in Settings → AI provider.");
-  await readReply(emailId);
+  const [aiReady, jevReady] = await Promise.all([isAiConfigured(), isJevConfigured()]);
+  if (aiReady) {
+    await readReply(emailId);
+  } else if (jevReady) {
+    await classifyEmailWithJev(emailId);
+  } else {
+    throw new ActionError("That needs an AI provider or Jev API key. Choose one in Settings → AI provider.");
+  }
   refreshEverything();
   return null;
 });

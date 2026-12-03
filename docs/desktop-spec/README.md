@@ -65,6 +65,7 @@ Read the specification in order from architectural overview to concrete module d
      - **ADR-008:** Build, Distribution, Code Signing & AGPL-3.0 Compliance
      - **ADR-009:** Integration Sync Resilience (Gmail Quota/Pacing & Hourly Polling, Multi-Account GitHub Attribution, Chrome Profile Auto-Sync) & Windows Runtime Hardening
      - **ADR-011:** Default-All Gmail Sync with Self-Healing Backfill & Direct Base Resume PDF Import
+     - **ADR-012:** Unified Sync Date/Range Selection & Categorized, Filterable Inbox UX
 
 ---
 

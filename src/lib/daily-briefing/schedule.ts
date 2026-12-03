@@ -8,6 +8,7 @@ import { refreshEmailDigest } from "@/lib/google/sync";
 import { syncLearningHistory } from "@/lib/learning/sync";
 import { logServerError } from "@/lib/log";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
+import type { SyncRangeInput } from "@/lib/sync-range";
 import { lastKnownTimeZone } from "@/lib/time-zone";
 
 // Nightly 12:00 AM briefing cron (with automatic morning catch-up if the laptop
@@ -42,7 +43,7 @@ const globalForBriefing = globalThis as unknown as {
 };
 
 /** Executes the full nightly briefing pipeline once (safe against concurrent runs). */
-export async function runNightlyBriefingNow(): Promise<NightlyRunResult | null> {
+export async function runNightlyBriefingNow(range?: SyncRangeInput): Promise<NightlyRunResult | null> {
   if (globalForBriefing.nightlyBriefingRunning) return null;
   globalForBriefing.nightlyBriefingRunning = true;
   const problems: string[] = [];
@@ -51,24 +52,24 @@ export async function runNightlyBriefingNow(): Promise<NightlyRunResult | null> 
 
   try {
     const [github, learning, bookmarks] = await Promise.all([
-      syncGitHubWork().catch((error) => {
+      syncGitHubWork({ range }).catch((error) => {
         logServerError("nightly github sync", error);
         problems.push(`GitHub: ${error instanceof Error ? error.message : "sync failed"}`);
         return { accounts: 0, commits: 0, openPrs: 0, openIssues: 0 };
       }),
-      syncLearningHistory().catch((error) => {
+      syncLearningHistory({ range }).catch((error) => {
         logServerError("nightly learning sync", error);
         problems.push(`Learning: ${error instanceof Error ? error.message : "sync failed"}`);
         return { available: false, youtubeCount: 0, vaultCount: 0 };
       }),
-      syncXBookmarks({ runCli: true }).catch((error) => {
+      syncXBookmarks({ runCli: true, range }).catch((error) => {
         logServerError("nightly bookmarks sync", error);
         problems.push(`X Bookmarks: ${error instanceof Error ? error.message : "sync failed"}`);
         return { cliRan: false, imported: 0, classified: 0, totalUnread: 0, pathUsed: "" };
       }),
     ]);
 
-    await refreshEmailDigest().catch((error) => {
+    await refreshEmailDigest(range).catch((error) => {
       logServerError("nightly email digest", error);
     });
 

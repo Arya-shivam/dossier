@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
+import { SyncRangePicker } from "@/components/sync-range-picker";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/daily-briefing/actions";
 
 import type { ChromeProfileInfo } from "@/lib/learning/chrome-history";
+import type { SyncRangeInput } from "@/lib/sync-range";
 
 import { SettingsSectionIntro } from "./settings-screen";
 
@@ -80,6 +82,7 @@ export function GitHubSection({
   const [cronHour, setCronHour] = useState(nightly.nightlyCronHour);
   const [chromePath, setChromePath] = useState(nightly.chromeHistoryPath);
   const [ftPath, setFtPath] = useState(nightly.fieldTheoryPath);
+  const [syncRange, setSyncRange] = useState<SyncRangeInput>({ preset: "7d" });
   const [busy, startBusy] = useTransition();
 
   const oauthReady = Boolean(client.id && (client.secretState === "set" || client.secretState === "env"));
@@ -117,13 +120,13 @@ export function GitHubSection({
 
   const syncGitHub = () =>
     startBusy(async () => {
-      toastResult(await syncGitHubWorkAction({}));
+      toastResult(await syncGitHubWorkAction({ range: syncRange }));
       router.refresh();
     });
 
   const runNightly = () =>
     startBusy(async () => {
-      toastResult(await runNightlyBriefingAction({}));
+      toastResult(await runNightlyBriefingAction({ range: syncRange }));
       router.refresh();
     });
 
@@ -161,13 +164,22 @@ export function GitHubSection({
       <Card className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-[15px] font-medium">Connected GitHub accounts ({accounts.length})</h3>
+            <h3 className="text-field font-medium">Connected GitHub accounts ({accounts.length})</h3>
             <p className="text-meta text-muted">Link as many accounts as you need — tag each one as Personal or Office (internship).</p>
           </div>
           {accounts.length > 0 && (
-            <Button variant="secondary" size="sm" onClick={syncGitHub} disabled={busy}>
-              {busy ? "Syncing…" : "Sync GitHub now"}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <SyncRangePicker
+                value={syncRange}
+                onChange={setSyncRange}
+                size="sm"
+                disabled={busy}
+                ariaLabel="GitHub settings sync range"
+              />
+              <Button variant="secondary" size="sm" onClick={syncGitHub} disabled={busy}>
+                {busy ? "Syncing…" : "Sync GitHub now"}
+              </Button>
+            </div>
           )}
         </div>
 
@@ -220,7 +232,7 @@ export function GitHubSection({
 
       {/* Quick PAT connect (works with zero OAuth setup!) */}
       <Card className="flex flex-col gap-3">
-        <h3 className="text-[15px] font-medium">Quick connect with Personal Access Token</h3>
+        <h3 className="text-field font-medium">Quick connect with Personal Access Token</h3>
         <p className="text-meta text-muted">
           Fastest way to add multiple accounts with zero OAuth setup: create a classic token with <code>repo</code> + <code>read:user</code> (or fine-grained read token) and paste it here. Stored encrypted with AES-256-GCM.
         </p>
@@ -229,7 +241,7 @@ export function GitHubSection({
             label="GitHub token"
             type="password"
             placeholder="ghp_… or github_pat_…"
-            className="min-w-[260px] flex-1"
+            className="min-w-0 flex-[1_1_260px]"
             value={token}
             onChange={(event) => setToken(event.target.value)}
           />
@@ -246,13 +258,13 @@ export function GitHubSection({
       {/* Optional GitHub OAuth App config */}
       <Card className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[15px] font-medium">GitHub OAuth App (optional 1-click sign-in)</h3>
+          <h3 className="text-field font-medium">GitHub OAuth App (optional 1-click sign-in)</h3>
           <Button variant="secondary" size="sm" onClick={() => void copyRedirect()}>
             Copy callback URL
           </Button>
         </div>
         <p className="text-meta text-muted">
-          Create a GitHub OAuth App in GitHub → Settings → Developer settings → OAuth Apps with callback URL <code>{redirectUri}</code>.
+          Create a GitHub OAuth App in GitHub → Settings → Developer settings → OAuth Apps with callback URL <code className="break-all">{redirectUri}</code>.
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
           <Input
@@ -306,6 +318,12 @@ export function GitHubSection({
                 </option>
               ))}
             </Select>
+            <SyncRangePicker
+              value={syncRange}
+              onChange={setSyncRange}
+              disabled={busy}
+              ariaLabel="Nightly briefing sync range"
+            />
             <Button variant="secondary" onClick={runNightly} disabled={busy}>
               {busy ? "Running…" : "Run nightly briefing now"}
             </Button>
