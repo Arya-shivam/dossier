@@ -78,7 +78,7 @@ export function Board({
     >
       {/* Relative, so screen-reader-only text inside is clipped with the rest
           instead of widening the page. */}
-      <div className="relative min-h-0 flex-1 scrollbar-subtle overflow-x-auto overflow-y-hidden px-10 pt-1.5 pb-5">
+      <div className="relative min-h-0 flex-1 scrollbar-subtle overflow-x-auto overflow-y-hidden px-10 max-sm:px-4 pt-1.5 pb-5">
         <div className="flex h-full w-max items-stretch gap-3.5">
           {statuses.map((status) => {
             const cards = byNewest.filter((row) => row.status === status);
@@ -162,7 +162,7 @@ function CardFace({ row, lifted = false, onOpen }: { row: ApplicationRow; lifted
   return (
     <div
       className={cn(
-        "group flex cursor-grab flex-col gap-1.5 rounded-[10px] border border-line-card bg-card p-3.5 pr-9 shadow-control hover:border-line-strong",
+        "group flex cursor-grab flex-col gap-1.5 rounded-none border border-line-card bg-card p-3.5 pr-9 shadow-control hover:border-line-strong",
         lifted && "cursor-grabbing shadow-menu",
       )}
     >
@@ -175,7 +175,7 @@ function CardFace({ row, lifted = false, onOpen }: { row: ApplicationRow; lifted
         href={`/applications/${row.id}`}
         onClick={onOpen}
         draggable={false}
-        className="text-field leading-[1.35] font-medium text-pretty text-ink after:absolute after:inset-0 after:rounded-[10px] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-primary"
+        className="text-field leading-[1.35] font-medium text-pretty text-ink after:absolute after:inset-0 after:rounded-none focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-primary"
       >
         {row.role}
       </Link>

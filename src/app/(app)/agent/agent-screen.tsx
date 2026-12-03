@@ -100,7 +100,7 @@ export function AgentScreen({ view }: { view: AgentView }) {
           </Button>
         }
       />
-      <div className="flex flex-col gap-8 px-10 pb-20">
+      <div className="flex flex-col gap-8 px-10 max-sm:px-4 pb-20">
         <Notices view={view} />
 
         <Card padding="none" className="px-7 py-2">
@@ -285,7 +285,7 @@ function CandidateCard({ candidate, children }: { candidate: AgentCandidateView;
     <Card padding="none" className="flex flex-col gap-3.5 px-6 py-5">
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h3 className="font-serif text-[20px] leading-tight text-pretty">{candidate.title}</h3>
+          <h3 className="font-serif text-section leading-tight text-pretty">{candidate.title}</h3>
           {candidate.company && <p className="text-sm text-ink">{candidate.company}</p>}
           {candidate.facts && <p className="text-meta text-muted">{candidate.facts}</p>}
           {candidate.origin && <p className="text-xs text-muted">{candidate.origin}</p>}

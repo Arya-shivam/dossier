@@ -11,7 +11,6 @@ describe("SettingsScreen", () => {
       </SettingsScreen>,
     );
     expect(screen.getByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
-    expect(screen.getByText(/^It's your server, so it's your call\./)).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Settings sections" });
     expect(within(nav).getByRole("link", { name: "Your data" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Your data" })).toHaveAttribute("href", "/settings?section=data");

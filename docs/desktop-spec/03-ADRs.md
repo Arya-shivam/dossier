@@ -263,6 +263,33 @@ Open OAuth flows (both **Google** and **GitHub**) in the **system browser** retu
 
 ---
 
+## ADR-010: Non-Destructive UI Decluttering & Direct In-App Cold Email Sender for X Hiring Leads
+
+- **Status:** Accepted
+- **Context:** As Dossier evolved into a focused desktop Daily Hub + career tracker, two UX gaps stood out:
+  1. **Chrome clutter:** Sidebar links for unused workflows (`Startups`, `Agent`), a large persistent `+ New application` button in both the sidebar and Dashboard header, a GitHub repo link, `"Self-hosted"` subtitle, and a desktop `Sign out` button crowded the workspace — while the user explicitly relies on the **Monid-based job search** (`/jobs` + `Settings → Job search`) and **Applications** (`/applications`) tracker.
+  2. **Friction acting on X hiring posts:** Hiring posts synced from X Bookmarks frequently include a founder/recruiter email (often obfuscated like `hiring [at] acme.io`), but acting on them required manually scanning `/bookmarks`, copying the email/company/role, switching to `/outreach` or Gmail, drafting a note, and manually attaching a resume PDF.
+
+### Decisions & Rationale
+
+1. **Non-Destructive UI Decluttering (Keep Monid `/jobs` & `/applications`, Hide Clutter)**
+   - **Decision:** Trim only navigation/chrome clutter (`Startups`, `Agent`, `Settings → Job agent`, sidebar/header `+ New application`, `RepositoryLink`, `"Self-hosted"`, desktop `Sign out`) without dropping underlying Prisma tables or server routes, while explicitly keeping `Find jobs` (`/jobs`, Monid search), `Settings → Job search`, and `Applications` (`/applications`) visible in the `Jobs` section.
+   - **Why:** Removing unused navigation eliminates visual noise and avoids unnecessary per-layout queries (`countAgentQueue()`), while keeping the database schema and Monid/Applications workflows untouched avoids destructive migrations or regressions.
+
+2. **Automatic Hiring-Lead Extraction on `/outreach` (`extractHiringLeads`)**
+   - **Decision:** Derive hiring leads purely at read time from `XBookmark` + `ColdEmail` rather than creating a duplicated `HiringLead` database table. Support both standard emails and obfuscated `[at]`/`(at)`/`[dot]` patterns, require hiring intent (`category === "job"` or hiring keywords), and cross-reference `ColdEmail.toEmail` (lowercased) to track `To contact` vs. `Contacted`.
+   - **Why:** Single source of truth — any newly synced or re-classified X Bookmark immediately appears on `/outreach`, and any sent/replied `ColdEmail` updates the lead badge without synchronization bugs.
+
+3. **Direct In-App Gmail Sender Modal with Optional Base Resume PDF Attachment**
+   - **Decision:** Keep email sending 100% inside Dossier via a modal composer backed by `sendDirectColdEmailAction` + `sendColdEmail(id, { attachBaseResume })` using the connected Gmail account's existing `gmail.send` OAuth scope (rather than `mailto:` links that bounce users to an external mail client with no tracking or PDF attachment). Persist the `ColdEmail` draft *before* invoking Gmail, render `/print/base` on-demand via `renderPdf` when attachment is toggled on, and optionally mark the source `XBookmark` as `DONE` after a successful send.
+   - **Why:** Gives 1-click send + resume attachment + automatic outreach tracking in Dossier, while saving the draft first ensures network/Gmail errors never discard the user's message.
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** Enabling **Attach my Base Resume PDF** adds ~1–2s to the send action while headless Edge/Chrome renders `/print/base`, and heuristic company/role inference from tweet text is best-effort (always editable in the modal before sending).
+- **Revisit if:** Users want to attach tailored per-application resumes or arbitrary local files in addition to their Base Resume PDF, or schedule delayed cold-email sends / automated follow-up reminders.
+
+---
+
 ## ADR-011: Default-All Gmail Sync with Self-Healing Backfill & Direct Base Resume PDF Import
 
 - **Status:** Accepted

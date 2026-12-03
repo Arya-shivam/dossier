@@ -159,7 +159,7 @@ export function AiProviderSection({
             className="group flex flex-col gap-1.5 rounded-card border border-line-card bg-card p-[18px] text-left hover:border-line-strong data-[state=checked]:border-primary data-[state=checked]:shadow-[0_0_0_1px_var(--color-primary)]"
           >
             <span className="flex items-center justify-between gap-2">
-              <span className="text-[15px] font-medium">{entry.name}</span>
+              <span className="text-field font-medium">{entry.name}</span>
               <span
                 aria-hidden
                 className="grid size-4 place-items-center rounded-full border-[1.5px] border-line-strong group-data-[state=checked]:border-primary"
@@ -210,7 +210,7 @@ export function AiProviderSection({
           <Input
             className="sm:col-span-2"
             label={isCodex ? "Codex profile directory (`CODEX_HOME`)" : "Server address"}
-            inputClassName="font-mono text-[13.5px]"
+            inputClassName="font-mono text-control"
             value={baseUrl}
             placeholder={option.urlPlaceholder}
             spellCheck={false}

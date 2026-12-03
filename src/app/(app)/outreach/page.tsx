@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { isAiConfigured } from "@/lib/ai/config";
 import { loadGoogleAccounts } from "@/lib/google/account";
 import { hasScopes } from "@/lib/google/oauth";
+import { extractBookmarkHiringLeads } from "@/lib/outreach/bookmark-leads";
 import { prisma } from "@/lib/prisma";
 
 import { OutreachScreen } from "./outreach-screen";
@@ -10,7 +11,7 @@ import { OutreachScreen } from "./outreach-screen";
 export const metadata: Metadata = { title: "Cold email" };
 
 export default async function OutreachPage({ searchParams }: PageProps<"/outreach">) {
-  const [params, records, accounts, aiReady] = await Promise.all([
+  const [params, records, bookmarks, accounts, aiReady] = await Promise.all([
     searchParams,
     prisma.coldEmail.findMany({
       orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
@@ -23,6 +24,23 @@ export default async function OutreachPage({ searchParams }: PageProps<"/outreac
         },
       },
     }),
+    prisma.xBookmark.findMany({
+      orderBy: [{ bookmarkedAt: "desc" }, { createdAt: "desc" }],
+      take: 400,
+      select: {
+        id: true,
+        tweetId: true,
+        authorHandle: true,
+        authorName: true,
+        url: true,
+        text: true,
+        category: true,
+        summary: true,
+        actionHint: true,
+        status: true,
+        bookmarkedAt: true,
+      },
+    }),
     loadGoogleAccounts(),
     isAiConfigured(),
   ]);
@@ -31,8 +49,11 @@ export default async function OutreachPage({ searchParams }: PageProps<"/outreac
     .filter((a) => hasScopes(a.scopes, "send"))
     .map((a) => ({ id: a.id, email: a.email, isPrimary: a.isPrimary }));
 
+  const hiringLeads = extractBookmarkHiringLeads(bookmarks, records);
+
   return (
     <OutreachScreen
+      leads={hiringLeads}
       records={records.map((r) => ({
         id: r.id,
         googleAccountId: r.googleAccountId,
@@ -62,6 +83,7 @@ export default async function OutreachPage({ searchParams }: PageProps<"/outreac
       aiReady={aiReady}
       prefill={{
         toEmail: typeof params.to === "string" ? params.to : "",
+        toName: typeof params.name === "string" ? params.name : "",
         company: typeof params.company === "string" ? params.company : "",
         role: typeof params.role === "string" ? params.role : "",
         context: typeof params.context === "string" ? params.context : "",

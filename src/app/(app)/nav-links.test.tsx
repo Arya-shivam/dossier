@@ -22,19 +22,17 @@ function currentItem(path: string) {
 }
 
 describe("NavLinks", () => {
-  it("lists the sections in the prototype's order", () => {
+  it("lists the sections in order", () => {
     render(<NavLinks />);
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Dashboard",
-      "Work (GitHub)",
-      "Learning & Vault",
-      "X Bookmarks",
-      "Cold email",
-      "Find jobs",
-      "Startups",
-      "Agent",
-      "Applications",
+      "Work",
+      "Learning",
+      "Bookmarks",
+      "Outreach",
       "Inbox",
+      "Find jobs",
+      "Applications",
       "Profile",
       "Base resume",
       "Settings",
@@ -46,7 +44,7 @@ describe("NavLinks", () => {
     expect(currentItem("/profile")).toEqual(["Profile"]);
     expect(currentItem("/resume")).toEqual(["Base resume"]);
     expect(currentItem("/jobs")).toEqual(["Find jobs"]);
-    expect(currentItem("/startups")).toEqual(["Startups"]);
+    expect(currentItem("/outreach")).toEqual(["Outreach"]);
     expect(currentItem("/settings")).toEqual(["Settings"]);
   });
 

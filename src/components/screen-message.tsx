@@ -22,7 +22,7 @@ export function ScreenMessage({
   return (
     <>
       {!standalone && <PageHeader title={title} />}
-      <section className={standalone ? "flex max-w-[680px] flex-col items-start gap-3 px-10 pt-12 pb-16" : "flex max-w-[680px] flex-col items-start gap-3 px-10 pb-16"}>
+      <section className={standalone ? "flex max-w-[680px] flex-col items-start gap-3 px-10 max-sm:px-4 pt-12 pb-16" : "flex max-w-[680px] flex-col items-start gap-3 px-10 max-sm:px-4 pb-16"}>
         {standalone && <h1 className="font-serif text-title text-pretty">{title}</h1>}
         <div className="flex flex-col gap-2 text-lead text-pretty text-muted">{children}</div>
         <div className="mt-3 flex flex-wrap items-center gap-3">{actions}</div>

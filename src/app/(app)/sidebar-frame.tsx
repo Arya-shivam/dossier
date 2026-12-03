@@ -1,12 +1,20 @@
 "use client";
 
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { createContext, use, useState, type ReactNode } from "react";
+import { createContext, use, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
 import { rememberPreference, SIDEBAR_COOKIE } from "@/lib/ui-preferences";
 
 const CollapsedContext = createContext<{ collapsed: boolean; expand: () => void }>({ collapsed: false, expand: () => {} });
+
+const PHONE = "(max-width: 767px)";
+const watchPhone = (changed: () => void) => {
+  const query = window.matchMedia?.(PHONE);
+  query?.addEventListener("change", changed);
+  return () => query?.removeEventListener("change", changed);
+};
+const onPhone = () => window.matchMedia?.(PHONE).matches ?? false;
 
 /** Whether the sidebar is collapsed to its icons, for the parts that need more than CSS. */
 export function useSidebarCollapsed(): boolean {
@@ -34,7 +42,10 @@ export function SidebarFrame({
   brand: ReactNode;
   children: ReactNode;
 }) {
-  const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const [chosen, setCollapsed] = useState(initialCollapsed);
+  // A phone has no room for the full sidebar, whatever was chosen on a wider window.
+  const phone = useSyncExternalStore(watchPhone, onPhone, () => false);
+  const collapsed = phone || chosen;
   const change = (next: boolean) => {
     setCollapsed(next);
     rememberPreference(SIDEBAR_COOKIE, next ? "collapsed" : "expanded");
@@ -69,6 +80,7 @@ export function SidebarFrame({
           </div>
           <button
             type="button"
+            hidden={phone}
             onClick={toggle}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={collapsed ? "Expand sidebar" : "Collapse sidebar"}

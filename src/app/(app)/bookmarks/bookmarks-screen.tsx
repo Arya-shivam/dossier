@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { PageContainer, PageHeader } from "@/components/page-header";
+import { SyncRangePicker } from "@/components/sync-range-picker";
 import { toastResult } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -17,6 +18,13 @@ import {
   syncBookmarksAction,
   updateBookmarkStatusAction,
 } from "@/lib/daily-briefing/actions";
+import {
+  extractEmailsFromText,
+  inferCompanyFromLead,
+  inferRecipientName,
+  inferRoleFromText,
+} from "@/lib/outreach/bookmark-leads";
+import type { SyncRangeInput } from "@/lib/sync-range";
 
 type BookmarkNudge = {
   id: string;
@@ -100,6 +108,7 @@ export function BookmarksScreen({
 }) {
   const router = useRouter();
   const [busy, startBusy] = useTransition();
+  const [syncRange, setSyncRange] = useState<SyncRangeInput>({ preset: "14d" });
   const [tab, setTab] = useState<FilterTab>("unread");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [nudgesOpen, setNudgesOpen] = useState(false);
@@ -108,7 +117,7 @@ export function BookmarksScreen({
 
   const syncNow = (runCli: boolean, reclassify = false) =>
     startBusy(async () => {
-      toastResult(await syncBookmarksAction({ runCli, reclassify }));
+      toastResult(await syncBookmarksAction({ runCli, reclassify, range: syncRange }));
       router.refresh();
     });
 
@@ -169,10 +178,16 @@ export function BookmarksScreen({
   return (
     <>
       <PageHeader
-        title="X Bookmarks"
-        description="Categorized and summarized for fast scanning — hiring leads, repos, tools, and tutorials separated from feed clutter."
+        title="Bookmarks"
+        description={`${counts.unread} unread · ${counts.job} hiring · ${counts.repo} repos and tools · ${counts.learn} articles`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <SyncRangePicker
+              value={syncRange}
+              onChange={setSyncRange}
+              disabled={busy}
+              ariaLabel="Bookmarks sync range"
+            />
             {bookmarks.length > 0 && (
               <Button variant="secondary" onClick={() => syncNow(false, true)} disabled={busy}>
                 {jevConfigured ? "Re-classify with Jev" : "Re-classify"}
@@ -192,7 +207,7 @@ export function BookmarksScreen({
         {/* Compact flat AI Nudges strip */}
         <section aria-label="AI Bookmark Nudges" className="rounded-card border border-line-card bg-card px-5 py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-[1_1_260px]">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
                   <Sparkles size={13} className="text-muted" aria-hidden="true" />
@@ -209,7 +224,7 @@ export function BookmarksScreen({
               </div>
               <p className="mt-1 text-sm leading-snug text-muted">
                 {digest?.summary ??
-                  "Install Field Theory (`npm i -g fieldtheory`), run `ft login` once, and click Sync Field Theory now to import and categorize your X bookmarks."}
+                  "Field Theory CLI is bundled in Almanac Desktop and syncs your X bookmarks automatically once a day (using your Chrome X session). Click Sync Field Theory now to run immediately."}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-4 text-meta">
@@ -346,9 +361,21 @@ export function BookmarksScreen({
               const headline = b.summary.trim() || fallbackHeadline(b.text);
               const isExpanded = Boolean(expandedPosts[b.id]);
               const isLong = b.text.trim().length > 150;
-              const outreachHref = `/outreach?context=${encodeURIComponent(
+              const emails = extractEmailsFromText(b.text);
+              const primaryEmail = emails[0] ?? "";
+              const outreachParams = new URLSearchParams();
+              if (primaryEmail) outreachParams.set("to", primaryEmail);
+              const inferredName = inferRecipientName(b.authorName, b.authorHandle);
+              if (inferredName) outreachParams.set("name", inferredName);
+              const inferredCompany = inferCompanyFromLead({ email: primaryEmail, text: b.text });
+              if (inferredCompany) outreachParams.set("company", inferredCompany);
+              const inferredRole = inferRoleFromText(b.text);
+              if (inferredRole) outreachParams.set("role", inferredRole);
+              outreachParams.set(
+                "context",
                 `From X bookmark by ${b.authorHandle || b.authorName} (${b.url}): ${b.summary || b.text.slice(0, 280)}`,
-              )}`;
+              );
+              const outreachHref = `/outreach?${outreachParams.toString()}`;
 
               return (
                 <article
@@ -382,7 +409,7 @@ export function BookmarksScreen({
                     </div>
 
                     {/* Clear scannable takeaway headline */}
-                    <h3 className="text-[15.5px] leading-snug font-semibold text-ink text-pretty">
+                    <h3 className="text-field leading-snug font-semibold text-ink text-pretty">
                       {headline}
                     </h3>
 
@@ -391,7 +418,7 @@ export function BookmarksScreen({
                       <div className="flex flex-col gap-1">
                         <p
                           className={cn(
-                            "whitespace-pre-wrap break-words text-[13.5px] leading-relaxed text-muted",
+                            "whitespace-pre-wrap break-words text-control leading-relaxed text-muted",
                             !isExpanded && "line-clamp-2",
                           )}
                         >
@@ -461,10 +488,17 @@ export function BookmarksScreen({
                           <Clock size={12} /> 3d
                         </button>
                       )}
-                      <Link href={outreachHref} className="inline-flex items-center gap-1 font-medium hover:text-ink">
-                        <Mail size={12} /> Email
+                      <Link
+                        href={outreachHref}
+                        className={cn(
+                          "inline-flex items-center gap-1 font-medium hover:text-ink",
+                          primaryEmail && "font-semibold text-ink",
+                        )}
+                        title={primaryEmail ? `Send email to ${primaryEmail}` : "Draft cold email"}
+                      >
+                        <Mail size={12} /> {primaryEmail ? "Send email" : "Email"}
                       </Link>
-                      {b.category === "job" && (
+                      {b.category === "job" && !primaryEmail && (
                         <Link href="/new?fresh=1" className="font-semibold text-ink hover:underline underline-offset-2">
                           Apply →
                         </Link>

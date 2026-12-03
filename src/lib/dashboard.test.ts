@@ -187,7 +187,7 @@ describe("the follow-up threshold (E9-9)", () => {
   });
 });
 
-describe("interviews in Worth a look (E9-9)", () => {
+describe("interviews in Needs you today (E9-9)", () => {
   // Monday 28 September, 10:00 in Amsterdam.
   const monday = new Date("2026-09-28T08:00:00Z");
   const interview = (id: string, at: string | null) =>
@@ -234,7 +234,7 @@ describe("interviews in Worth a look (E9-9)", () => {
   });
 });
 
-describe("replies in Worth a look (E15-3)", () => {
+describe("replies in Needs you today (E15-3)", () => {
   it("puts replies waiting for an answer first, in place of the application's other item", () => {
     const replies = new Map([
       ["quiet", { count: 1, summary: "Invites you to a call." }],

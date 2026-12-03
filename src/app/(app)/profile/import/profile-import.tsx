@@ -124,7 +124,7 @@ export function ProfileImport({
           </Link>
         }
       />
-      <div ref={area} className="flex max-w-[816px] flex-col gap-6 px-10 pb-20">
+      <div ref={area} className="flex max-w-[816px] flex-col gap-6 px-10 max-sm:px-4 pb-20">
         {phase === "choose" && (
           <Card className="flex flex-col items-start gap-5">
             {!aiReady && (
@@ -351,7 +351,7 @@ function Preview({ profile }: { profile: ImportedProfile }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3 border-t border-line pt-5">
-      <h3 className="text-[15px] font-medium">{title}</h3>
+      <h3 className="text-field font-medium">{title}</h3>
       {children}
     </section>
   );

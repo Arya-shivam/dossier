@@ -91,7 +91,6 @@ export const playfair = localFont({
   variable: "--typeface-playfair",
   fallback: ["Georgia", "serif"],
   adjustFontFallback: "Times New Roman",
-  preload: false,
 });
 
 export const fraunces = localFont({
@@ -108,7 +107,6 @@ export const inter = localFont({
   weight: "100 900",
   variable: "--typeface-inter",
   fallback: ["Helvetica", "Arial", "sans-serif"],
-  preload: false,
 });
 
 export const manrope = localFont({

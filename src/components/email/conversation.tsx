@@ -288,7 +288,7 @@ function ReplyDraft({ email, aiReady }: { email: EmailView; aiReady: boolean }) 
   return (
     <section className="flex flex-col gap-3 rounded-card border border-line-card px-4 py-4" aria-busy={job !== null || undefined}>
       <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[15px] font-medium">Your answer</h3>
+        <h3 className="text-field font-medium">Your answer</h3>
         {job && <span className="text-meta text-muted">{drafting?.step ?? "Starting…"}</span>}
       </div>
 
@@ -387,7 +387,7 @@ function ReplyDraft({ email, aiReady }: { email: EmailView; aiReady: boolean }) 
         <AlertDialog.Portal>
           <AlertDialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
           <AlertDialog.Content className="fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-dialog border border-line-popover bg-card p-6 shadow-menu">
-            <AlertDialog.Title className="font-serif text-[22px] leading-tight">Send your answer?</AlertDialog.Title>
+            <AlertDialog.Title className="font-serif text-section leading-tight">Send your answer?</AlertDialog.Title>
             <AlertDialog.Description className="text-sm text-muted">
               To {email.fromName ? `${email.fromName} <${email.fromAddress}>` : email.fromAddress}, in the same thread. This can&apos;t be unsent.
             </AlertDialog.Description>

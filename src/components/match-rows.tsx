@@ -30,7 +30,7 @@ export function MatchRows({
   return (
     <div className="flex flex-col">
       <div className="flex flex-wrap items-baseline justify-between gap-3 pb-3.5">
-        <h2 className="text-[15px] font-medium">How you match</h2>
+        <h2 className="text-field font-medium">How you match</h2>
         <p className="text-meta text-muted">
           {hit} of {total} covered by your profile
         </p>

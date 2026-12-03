@@ -29,7 +29,7 @@ export function TabsList({ variant = "underline", className, ...props }: TabsLis
           "flex",
           variant === "underline"
             ? "flex-wrap gap-x-7 border-b border-line"
-            : "rounded-[10px] bg-track p-[3px]",
+            : "rounded-none bg-track p-[3px]",
           className,
         )}
         {...props}

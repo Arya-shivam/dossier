@@ -30,7 +30,7 @@ export function PageHeader({ title, description, actions, before }: PageHeaderPr
           {before ?? <PageBarIcon />}
           <h1 className="font-serif text-title text-pretty text-ink">{title}</h1>
         </div>
-        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
       </PageBar>
       {/* The screen's content starts cleanly under the bar, sharing the same left/right container edges. */}
       {description ? (
@@ -54,7 +54,7 @@ export function PageBar({ children }: { children: ReactNode }) {
     // -mx-px: over the panel's side borders, so the bar's own line up with them.
     // pt-2: the shell's 8px above the panel, as at its sides and bottom; it
     // stays while the bar sticks, so nothing scrolls by above it.
-    <div className="sticky top-0 z-20 -mx-px bg-paper pt-2">
+    <div className="sticky top-0 z-20 -mx-px bg-paper pt-2 max-sm:static">
       <div className="rounded-t-panel border border-b-0 border-line-card bg-surface">
         <div className={cn(PAGE_CONTAINER_CLASS, "flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-3 pt-6 pb-4")}>
           {children}

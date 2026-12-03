@@ -192,7 +192,7 @@ export function DocumentsSection({
           <Input
             ref={pattern}
             label="PDF file name"
-            inputClassName="font-mono text-[13.5px]"
+            inputClassName="font-mono text-control"
             spellCheck={false}
             value={settings.fileNamePattern}
             onChange={(event) => setSettings({ ...settings, fileNamePattern: event.target.value })}

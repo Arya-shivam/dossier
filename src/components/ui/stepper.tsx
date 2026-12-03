@@ -31,7 +31,7 @@ export function Stepper({
             <span
               aria-hidden="true"
               className={cn(
-                "grid size-[22px] place-items-center rounded-full border text-[11.5px] font-semibold",
+                "grid size-[22px] place-items-center rounded-full border text-label font-semibold",
                 state === "done" && "border-primary bg-primary text-on-primary",
                 state === "current" && "border-primary text-ink",
                 state === "upcoming" && "border-line-strong text-muted",

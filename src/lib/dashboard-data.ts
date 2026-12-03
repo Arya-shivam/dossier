@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 /**
  * Every dashboard figure, from all applications, archived ones included
  * (E9-6), for a period (E9-8), with the follow-up threshold and time zone
- * for "Worth a look" (E9-9).
+ * for "Needs you today" (E9-9).
  */
 export async function loadDashboard(options: DashboardOptions = {}, now = new Date()): Promise<DashboardFigures> {
   // Agent drafts count once they're approved (#195).

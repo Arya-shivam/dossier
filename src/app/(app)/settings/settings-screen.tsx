@@ -22,18 +22,17 @@ export function SettingsScreen({ section, children }: { section: SettingsSection
     <TrackSaveContext value={saves.track}>
       <PageHeader
         title="Settings"
-        description="It's your server, so it's your call. Choose which AI writes for you, set your document defaults, and take your data with you whenever you like."
         actions={<SavedIndicator status={saves.status} savedAt={saves.savedAt} />}
       />
-      <div className="flex flex-wrap items-start gap-x-12 gap-y-8 px-10 pb-20">
-        <nav aria-label="Settings sections" className="flex max-w-[220px] min-w-[200px] flex-[1_1_200px] flex-col gap-0.5">
+      <div className="flex flex-wrap items-start gap-x-12 gap-y-8 px-10 max-sm:px-4 pb-20">
+        <nav aria-label="Settings sections" className="flex max-w-[220px] min-w-[200px] flex-[1_1_200px] flex-col gap-0.5 max-sm:w-full max-sm:max-w-full max-sm:min-w-0 max-sm:flex-none max-sm:flex-row max-sm:flex-wrap">
           {SETTINGS_SECTIONS.map((entry) => (
             <Link
               key={entry.id}
               href={settingsSectionHref(entry.id)}
               aria-current={entry.id === section ? "page" : undefined}
               className={cn(
-                "rounded-control px-3 py-[9px] text-sm text-ink hover:bg-hover hover:text-ink",
+                "shrink-0 rounded-full px-3 py-2 text-sm whitespace-nowrap text-ink hover:bg-hover hover:text-ink",
                 entry.id === section && "bg-selected font-medium hover:bg-selected",
               )}
             >

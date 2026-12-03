@@ -303,7 +303,7 @@ export function DataRow({
   return (
     <div className="flex flex-col gap-2 border-t border-line py-4 first:border-t-0">
       <div className="flex flex-wrap items-center gap-5">
-        <div className="flex min-w-[220px] flex-1 flex-col gap-[3px]">
+        <div className="flex min-w-0 flex-[1_1_220px] flex-col gap-[3px]">
           <h3 className="text-field">{title}</h3>
           <p className="text-meta text-muted">{description}</p>
         </div>
@@ -338,7 +338,7 @@ function DangerZone() {
       className="flex flex-col gap-3.5 rounded-panel border border-danger-line bg-danger-surface px-7 py-[22px]"
     >
       <div className="flex flex-col gap-1">
-        <h3 id="danger-heading" className="text-[15px] font-medium text-error-strong">
+        <h3 id="danger-heading" className="text-field font-medium text-error-strong">
           Delete everything
         </h3>
         <p className="text-control text-muted">
@@ -361,7 +361,7 @@ function DangerZone() {
               if (event.key === "Enter") void deleteAll();
               else if (event.key === "Escape") setConfirming(false);
             }}
-            className="min-w-0 flex-[1_1_200px] rounded-control border border-line-input bg-input px-3 py-2.5 font-mono text-[13.5px] focus-visible:border-error-strong focus-visible:outline-offset-0"
+            className="min-w-0 flex-[1_1_200px] rounded-control border border-line-input bg-input px-3 py-2.5 font-mono text-control focus-visible:border-error-strong focus-visible:outline-offset-0"
           />
           <Button
             variant="danger"

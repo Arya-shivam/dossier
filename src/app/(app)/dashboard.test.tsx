@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { MorningBriefingData } from "@/lib/daily-briefing/data";
 import type { DashboardFigures } from "@/lib/dashboard";
 
 import { rememberQuietDays } from "./actions";
@@ -10,6 +11,8 @@ import { Dashboard } from "./dashboard";
 const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => null, useSearchParams: () => new URLSearchParams() }));
 vi.mock("./actions", () => ({ rememberDashboardPeriod: vi.fn(), rememberQuietDays: vi.fn(async () => ({ ok: true, data: null })) }));
+vi.mock("@/lib/daily-briefing/actions", () => ({}));
+vi.mock("@/lib/google/actions", () => ({}));
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 
 const figures: DashboardFigures = {
@@ -41,21 +44,22 @@ describe("the dashboard (E9-7)", () => {
     vi.useFakeTimers({ now: new Date(2026, 8, 28, 9), toFake: ["Date"] });
     render(<Dashboard {...props} />);
     expect(screen.getByRole("heading", { level: 1, name: "Good morning, Jane" })).toBeInTheDocument();
-    expect(screen.getByText("You've sent 7 applications and heard back from 5. That's a solid run. Keep it going.")).toBeInTheDocument();
+    expect(screen.getByText("2 things need you")).toBeInTheDocument();
+    expect(screen.getByText("You sent 7 applications and heard back from 5.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "+ New application" })).toHaveAttribute("href", "/new?fresh=1");
     expect(document.cookie).toMatch(/dossier-tz=/);
   });
 
   it("encourages before anything was sent", () => {
     render(<Dashboard {...props} figures={{ ...figures, sent: 0, heardBack: 0, heardBackPercent: null }} />);
-    expect(screen.getByText("Nothing sent yet. Your first application is only a paste away.")).toBeInTheDocument();
+    expect(screen.getByText("Nothing sent yet.")).toBeInTheDocument();
   });
 
   it("says which period the summary covers (E9-8)", () => {
     const { rerender } = render(<Dashboard {...props} range="30d" />);
-    expect(screen.getByText("In the last 30 days you've sent 7 applications and heard back from 5. That's a solid run. Keep it going.")).toBeInTheDocument();
+    expect(screen.getByText("In the last 30 days you sent 7 applications and heard back from 5.")).toBeInTheDocument();
     rerender(<Dashboard {...props} range="90d" figures={{ ...figures, sent: 0, heardBack: 0, heardBackPercent: null }} />);
-    expect(screen.getByText("Nothing sent in the last 90 days. Your next application is only a paste away.")).toBeInTheDocument();
+    expect(screen.getByText("Nothing sent in the last 90 days.")).toBeInTheDocument();
   });
 
   it("shows the funnel with its figures and notes, in words", () => {
@@ -82,7 +86,7 @@ describe("the dashboard (E9-7)", () => {
 
   it("lists what's worth a look, each opening its application", () => {
     render(<Dashboard {...props} />);
-    const attention = screen.getByRole("region", { name: "Worth a look" });
+    const attention = screen.getByRole("region", { name: "Needs you today" });
     expect(within(attention).getByText("2 things")).toBeInTheDocument();
     const [offer] = within(attention).getAllByRole("link");
     expect(offer).toHaveAttribute("href", "/applications/oaken");
@@ -100,7 +104,7 @@ describe("the dashboard (E9-7)", () => {
       soon: true,
     };
     render(<Dashboard {...props} figures={{ ...figures, attention: [interview, ...figures.attention] }} />);
-    const [first, second] = within(screen.getByRole("region", { name: "Worth a look" })).getAllByRole("link");
+    const [first, second] = within(screen.getByRole("region", { name: "Needs you today" })).getAllByRole("link");
     expect(first).toHaveTextContent("Northstar Health, Lead Product DesignerSoonInterview tomorrow at 14:00.");
     expect(second).not.toHaveTextContent("Soon");
   });
@@ -108,7 +112,7 @@ describe("the dashboard (E9-7)", () => {
   it("sets how long without news before a follow-up is suggested (E9-9)", async () => {
     const user = userEvent.setup();
     render(<Dashboard {...props} quietDays={7} />);
-    const threshold = within(screen.getByRole("region", { name: "Worth a look" })).getByLabelText("Suggest a follow-up after");
+    const threshold = within(screen.getByRole("region", { name: "Needs you today" })).getByLabelText("Suggest a follow-up after");
     expect(threshold).toHaveValue("7");
     expect(within(threshold).getAllByRole("option").map((option) => option.textContent)).toEqual([
       "3 days",
@@ -131,12 +135,36 @@ describe("the dashboard (E9-7)", () => {
 
   it("is all caught up when nothing needs attention", () => {
     render(<Dashboard {...props} figures={{ ...figures, attention: [] }} />);
-    expect(screen.getByText("All caught up. Nice.")).toBeInTheDocument();
+    expect(screen.getByText("All caught up.")).toBeInTheDocument();
+  });
+
+  it("puts what the daily hub leaves waiting in the same list, and caps each panel (daily hub)", () => {
+    const briefing: MorningBriefingData = {
+      lastNightlyRunAt: "2026-09-28T09:14:00.000Z",
+      nightlyCronHour: 6,
+      nightlyProblem: "GitHub: sync failed",
+      work: { accountCount: 0, day: null, summary: "", officeHighlights: [], personalHighlights: [], attentionItems: [], officeCommits: 0, personalCommits: 0, openPrs: 0, openIssues: 0 },
+      email: { gmailAccountCount: 0, summary: "", spamRescuedCount: 0, usefulEmails: [] },
+      outreach: {
+        repliedCount: 0,
+        recentReplies: [],
+        dueFollowUps: [{ id: "c1", toName: "Sam", toEmail: "sam@example.com", company: "Oaken", subject: "Hello", followUpAt: "2026-09-28T00:00:00.000Z" }],
+      },
+      dailyJobs: [],
+      learning: { summary: "", studyHighlights: [], suggestedNextStep: "", openGoals: [], vault: [] },
+      bookmarks: { summary: "No bookmarks yet.", unreadCount: 0, hiringCount: 0, nudges: [] },
+    };
+    render(<Dashboard {...props} briefing={briefing} timeZone="UTC" />);
+    expect(screen.getByText("4 things need you \u00b7 Last synced Sep 28, 9:14 AM")).toBeInTheDocument();
+    const list = within(screen.getByRole("region", { name: "Needs you today" })).getAllByRole("link");
+    expect(list.map((link) => link.getAttribute("href"))).toEqual(["/settings", "/outreach", "/applications/oaken", "/applications/brightline"]);
+    for (const name of ["Work", "Inbox", "Learning", "Bookmarks"]) expect(screen.getByRole("region", { name })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sync" })).toBeInTheDocument();
   });
 
   it("welcomes a new user", () => {
     render(<Dashboard {...props} empty figures={{ ...figures, sent: 0 }} />);
-    expect(screen.getByRole("heading", { name: "Welcome to Dossier" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Welcome to Almanac" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Fill in your profile" })).toHaveAttribute("href", "/profile");
     expect(screen.queryByRole("region", { name: "Your funnel" })).not.toBeInTheDocument();
   });
@@ -145,7 +173,7 @@ describe("the dashboard (E9-7)", () => {
     const calendar = <section aria-label="Calendar" />;
     const { rerender } = render(<Dashboard {...props} calendar={calendar} />);
     const region = screen.getByRole("region", { name: "Calendar" });
-    expect(screen.getByRole("region", { name: "Worth a look" }).compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Needs you today" }).compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Not among the cards, which dim while another period loads.
     expect(screen.getByRole("region", { name: "Your funnel" }).parentElement!.contains(region)).toBe(false);
     // A new user has the calendar too.

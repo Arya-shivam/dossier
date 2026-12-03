@@ -74,7 +74,7 @@ export function CalendarCard({
       className={cn("flex flex-col gap-4 rounded-panel border border-line-card bg-card px-6 pt-[26px] pb-5", pending && "opacity-60 motion-safe:transition-opacity")}
     >
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="calendar-heading" className="text-[15px] font-medium">
+        <h2 id="calendar-heading" className="text-field font-medium">
           Calendar
         </h2>
         {picked !== today && (
@@ -131,7 +131,7 @@ export function CalendarCard({
               >
                 <span
                   className={cn(
-                    "grid size-7 place-items-center rounded-full font-serif text-[15px] tabular-nums",
+                    "grid size-7 place-items-center rounded-full font-serif text-field tabular-nums",
                     day.slice(0, 7) !== month.slice(0, 7) && "text-muted",
                     day === today ? "bg-primary text-on-primary" : isPicked && "ring-1 ring-ink",
                   )}
@@ -197,7 +197,7 @@ function SourceNotice({ source }: { source: CalendarSource }) {
     source.status === "failed"
       ? `Your Google Calendar didn't load: ${source.message}`
       : source.status === "no-permission"
-        ? "Dossier may not use your calendar yet. Allow it in Settings → Google to see your other events here."
+        ? "Almanac may not use your calendar yet. Allow it in Settings → Google to see your other events here."
         : "Connect Google Calendar in Settings → Google to see your other events here, and keep interviews in step with it.";
   return (
     <p>

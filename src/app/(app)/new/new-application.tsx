@@ -345,7 +345,7 @@ export function NewApplication({ aiReady, writeInClaude = false, samplePosting, 
         title="New application"
         description="Paste a job posting. I'll pull out the details, check it against your profile, and draft a tailored resume and cover letter."
       />
-      <div className="flex max-w-[816px] flex-col gap-6 px-10 pb-20">
+      <div className="flex max-w-[816px] flex-col gap-6 px-10 max-sm:px-4 pb-20">
         <Stepper
           steps={STEPS}
           current={draft.step === "creating" ? 2 : draft.step === "review" ? 1 : 0}
@@ -357,9 +357,9 @@ export function NewApplication({ aiReady, writeInClaude = false, samplePosting, 
             <>
               {writeInClaude ? (
                 <p role="note" className="rounded-card border border-line-card bg-card px-4 py-3 text-meta text-muted">
-                  Dossier has no AI model of its own, so Claude writes this one: <strong className="text-ink">Write it with Claude</strong> opens a
-                  chat in Claude that uses your Claude plan and the Dossier connector, and saves the resume and cover letter here as a Draft. To
-                  have Dossier write it instead,{" "}
+                  Almanac has no AI model of its own, so Claude writes this one: <strong className="text-ink">Write it with Claude</strong> opens a
+                  chat in Claude that uses your Claude plan and the Almanac connector, and saves the resume and cover letter here as a Draft. To
+                  have Almanac write it instead,{" "}
                   <Link href="/settings?section=ai" className="font-medium text-ink underline underline-offset-2">
                     choose a model in Settings → AI provider
                   </Link>

@@ -26,7 +26,7 @@ export function TailoringCard({
   const descriptionId = useId();
   return (
     <Card className="flex flex-col gap-5 py-6">
-      <h2 className="text-[15px] font-medium">Tailoring</h2>
+      <h2 className="text-field font-medium">Tailoring</h2>
       <div className="flex flex-col gap-[9px]">
         <span id={labelId} className="text-label text-muted">
           Cover letter tone

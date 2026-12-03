@@ -96,7 +96,7 @@ export type DashboardFigures = {
   /** Heard back ÷ sent, rounded; null before anything was sent. */
   heardBackPercent: number | null;
   reachedInterview: number;
-  /** "Worth a look" (DSH-5), in priority order; always about now, whatever the period. */
+  /** "Needs you today" (DSH-5), in priority order; always about now, whatever the period. */
   attention: AttentionItem[];
   /** The period's applications by the week they were started and sent, oldest first. */
   weeks: WeekActivity[];
@@ -109,7 +109,7 @@ export const QUIET_DAYS_CHOICES = [3, 5, 7, 10, 14, 21, 30] as const;
 
 export type DashboardOptions = {
   period?: DashboardPeriod;
-  /** Days without news before "Worth a look" suggests a follow-up. */
+  /** Days without news before "Needs you today" suggests a follow-up. */
   quietDays?: number;
   /** Per application, replies from Gmail waiting for an answer (E15-3). */
   replies?: ReadonlyMap<string, { count: number; summary: string }>;
@@ -128,7 +128,7 @@ function outcome({ status, archived }: DashboardApplication): FunnelOutcome {
 }
 
 /**
- * Counts and the "Worth a look" list (decided 28 September 2026): archived
+ * Counts and the "Needs you today" list (decided 28 September 2026): archived
  * applications count in the funnel and the status breakdown, but aren't
  * worth a look. With a period (E9-8, decided 29 September 2026), the funnel
  * and the breakdown count the applications created in it.

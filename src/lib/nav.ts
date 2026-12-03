@@ -1,13 +1,11 @@
 import {
   Bookmark,
   BookOpen,
-  Bot,
   BriefcaseBusiness,
   FileText,
   GitBranch,
   House,
   Inbox,
-  Rocket,
   Search,
   Send,
   Settings,
@@ -34,18 +32,17 @@ export const NAV: { label?: string; items: NavItem[] }[] = [
   {
     label: "Daily hub",
     items: [
-      { href: "/work", label: "Work (GitHub)", icon: GitBranch },
-      { href: "/learning", label: "Learning & Vault", icon: BookOpen },
-      { href: "/bookmarks", label: "X Bookmarks", icon: Bookmark },
-      { href: "/outreach", label: "Cold email", icon: Send },
+      { href: "/work", label: "Work", icon: GitBranch },
+      { href: "/learning", label: "Learning", icon: BookOpen },
+      { href: "/bookmarks", label: "Bookmarks", icon: Bookmark },
+      { href: "/outreach", label: "Outreach", icon: Send },
+      { href: "/inbox", label: "Inbox", icon: Inbox },
     ],
   },
   {
-    label: "Job search",
+    label: "Jobs",
     items: [
       { href: "/jobs", label: "Find jobs", icon: Search },
-      { href: "/startups", label: "Startups", icon: Rocket },
-      { href: "/agent", label: "Agent", icon: Bot },
       {
         href: "/applications",
         label: "Applications",
@@ -53,7 +50,6 @@ export const NAV: { label?: string; items: NavItem[] }[] = [
         // A new application becomes one, so the flow belongs to Applications.
         isActive: (pathname) => within(pathname, "/applications") || within(pathname, "/new"),
       },
-      { href: "/inbox", label: "Inbox", icon: Inbox },
     ],
   },
   {

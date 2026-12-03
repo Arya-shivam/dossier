@@ -69,8 +69,8 @@ export function ProfileEditor({ initial, section, order }: { initial: ProfileDat
   return (
     <TrackSaveContext value={saves.track}>
       <PageHeader
-        title="Your profile"
-        description="Everything here feeds your resumes and cover letters. Fill in what you like. You can always come back to it."
+        title="Profile"
+        description="Everything here feeds your resumes and cover letters."
         actions={
           <>
             <SavedIndicator status={saves.status} savedAt={saves.savedAt} />
@@ -84,7 +84,7 @@ export function ProfileEditor({ initial, section, order }: { initial: ProfileDat
         }
       />
 
-      <div className="flex flex-wrap items-start gap-x-12 gap-y-10 px-10 pt-2 pb-20">
+      <div className="flex flex-wrap items-start gap-x-12 gap-y-10 px-10 max-sm:px-4 pt-2 pb-20">
         <div className="flex max-w-[220px] min-w-[200px] flex-[1_1_200px] flex-col gap-6">
           <StrengthMeter profile={profile} />
           <nav aria-label="Profile sections" className="flex flex-col gap-0.5">

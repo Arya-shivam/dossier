@@ -12,7 +12,6 @@ import { userTimeZone } from "@/lib/time-zone";
 
 import { Dashboard } from "./dashboard";
 import { CalendarSkeleton, DashboardCalendar } from "./dashboard-calendar";
-import { MorningBriefing } from "./morning-briefing";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -41,7 +40,8 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
       range={range}
       quietDays={settings.quietDays}
       empty={figures.total === 0}
-      briefing={<MorningBriefing data={briefing} />}
+      briefing={briefing}
+      timeZone={timeZone}
       calendar={
         <Suspense fallback={<CalendarSkeleton />}>
           <DashboardCalendar date={date} now={now} />

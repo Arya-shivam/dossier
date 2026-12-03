@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Design tokens, taken from the prototype (design/Dossier.dc.html).
+ * Design tokens, after anytype.design.md: neutral white and ink, one mint accent.
  * Each token below becomes a Tailwind utility, e.g. --color-muted → text-muted,
  * --radius-card → rounded-card, --text-title → text-title.
  */
@@ -14,40 +14,40 @@
    */
 
   /* Surfaces: a beige shell, like the sidebar, around the screen's panel. */
-  --color-paper: light-dark(#eeebe4, #1a1917); /* shell around the panel, side columns, disabled fields */
-  --color-sidebar: light-dark(#eeebe4, #1a1917);
-  --color-surface: light-dark(#f4f2ed, #22201d); /* the panel each screen sits in */
-  --color-card: light-dark(#fbfaf7, #2a2825);
-  --color-canvas: light-dark(#e8e5de, #141311); /* behind document previews */
-  --color-input: light-dark(#ffffff, #1e1c1a); /* inputs */
+  --color-paper: light-dark(#ffffff, #0f0f0f); /* shell around the panel, side columns, disabled fields */
+  --color-sidebar: light-dark(#ffffff, #0f0f0f);
+  --color-surface: light-dark(#ffffff, #121212); /* the panel each screen sits in */
+  --color-card: light-dark(#ffffff, #161616);
+  --color-canvas: light-dark(#f2f2f2, #0a0a0a); /* behind document previews */
+  --color-input: light-dark(#ffffff, #161616); /* inputs */
 
   /* Text */
-  --color-ink: light-dark(#1d1c1a, #f0ede7);
-  --color-document: light-dark(#2b2a27, #e5e1d9); /* posting text, set like a document */
+  --color-ink: light-dark(#000000, #f2f2f2);
+  --color-document: light-dark(#1a1a1a, #e4e4e4); /* posting text, set like a document */
   /* Secondary text: hints, labels, metadata. It passes on every surface
      and on the hover tints, but not on a selected item over the shell
      (4.3:1 in the light scheme): use ink there. */
-  --color-muted: light-dark(#69655d, #aaa59c);
+  --color-muted: light-dark(#5b5b5b, #a8a8a8);
   /* Disabled and decorative only: never for text people need to read. */
-  --color-faint: light-dark(#a29d94, #6e6961);
+  --color-faint: light-dark(#9a9a9a, #6b6b6b);
 
   /* Primary actions: near-black, and near-white in the dark scheme, with
      on-primary text at 4.5:1 or more. primary-text is for text and icons
      marking a choice, e.g. a selected chip's label. */
-  --color-primary: light-dark(#222222, #ebe7df);
-  --color-primary-hover: light-dark(#3a3936, #ffffff);
-  --color-on-primary: light-dark(#fbfaf7, #1d1c1a);
-  --color-primary-text: light-dark(#1d1c1a, #f0ede7);
+  --color-primary: light-dark(#000000, #f2f2f2);
+  --color-primary-hover: light-dark(#3c3c3c, #ffffff);
+  --color-on-primary: light-dark(#ffffff, #000000);
+  --color-primary-text: light-dark(#000000, #f2f2f2);
   /* Focus rings: 3:1 against every surface. */
-  --color-focus: light-dark(#1d1c1a, #f0ede7);
+  --color-focus: light-dark(#000000, #f2f2f2);
 
   /* Toasts and tooltips: a dark chip, a little raised in the dark scheme. */
-  --color-inverse: light-dark(#222222, #3b3834);
-  --color-on-inverse: light-dark(#fbfaf7, #f0ede7);
+  --color-inverse: light-dark(#1f1f1f, #3c3c3c);
+  --color-on-inverse: light-dark(#ffffff, #f2f2f2);
 
   /* Lines */
-  --color-line: light-dark(rgb(29 28 26 / 0.08), rgb(240 237 231 / 0.07)); /* dividers */
-  --color-line-card: light-dark(rgb(29 28 26 / 0.1), rgb(240 237 231 / 0.1));
+  --color-line: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.08)); /* dividers */
+  --color-line-card: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.11));
   --color-line-field: light-dark(rgb(29 28 26 / 0.14), rgb(240 237 231 / 0.14)); /* chips and other controls named by their text */
   /* Text fields, whose border is what shows they're fields: 3:1 on every surface (E11-3, WCAG 1.4.11). */
   --color-line-input: light-dark(rgb(29 28 26 / 0.5), rgb(240 237 231 / 0.42));
@@ -56,9 +56,9 @@
   --color-line-strong: light-dark(rgb(29 28 26 / 0.2), rgb(240 237 231 / 0.24)); /* upcoming steps */
 
   /* Tints for hover, selection and tracks */
-  --color-hover: light-dark(rgb(29 28 26 / 0.05), rgb(240 237 231 / 0.07));
-  --color-selected: light-dark(rgb(29 28 26 / 0.07), rgb(240 237 231 / 0.1));
-  --color-track: light-dark(rgb(29 28 26 / 0.06), rgb(240 237 231 / 0.08));
+  --color-hover: light-dark(rgb(0 0 0 / 0.04), rgb(255 255 255 / 0.07));
+  --color-selected: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.1));
+  --color-track: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08));
   --color-toggle-off: light-dark(rgb(29 28 26 / 0.5), rgb(240 237 231 / 0.42)); /* 3:1, like text fields */
 
   /* Feedback. error and danger are for text; danger-fill is behind white text. */
@@ -78,31 +78,36 @@
   --color-flash: light-dark(oklch(0.95 0.05 90), rgb(240 200 90 / 0.16)); /* briefly marks content that changed */
 
   /* Domain & freshness accents (neutral-first palette, high contrast, never neon/violet) */
-  --color-office: light-dark(#21527a, #7db9e8);
-  --color-office-surface: light-dark(rgb(33 82 122 / 0.08), rgb(125 185 232 / 0.14));
-  --color-office-line: light-dark(rgb(33 82 122 / 0.22), rgb(125 185 232 / 0.32));
-  --color-personal: light-dark(#296245, #74c99b);
-  --color-personal-surface: light-dark(rgb(41 98 69 / 0.08), rgb(116 201 155 / 0.14));
-  --color-personal-line: light-dark(rgb(41 98 69 / 0.22), rgb(116 201 155 / 0.32));
-  --color-fresh: light-dark(#1d6840, #5ee09b);
-  --color-fresh-surface: light-dark(rgb(29 104 64 / 0.1), rgb(94 224 155 / 0.15));
-  --color-fresh-line: light-dark(rgb(29 104 64 / 0.24), rgb(94 224 155 / 0.32));
+  --color-office: light-dark(#3c3c3c, #d4d4d4);
+  --color-office-surface: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.1));
+  --color-office-line: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.2));
+  --color-personal: light-dark(#0f7a5f, #3cd9b3);
+  --color-personal-surface: light-dark(rgb(60 217 179 / 0.12), rgb(60 217 179 / 0.14));
+  --color-personal-line: light-dark(rgb(60 217 179 / 0.45), rgb(60 217 179 / 0.35));
+  --color-fresh: light-dark(#0f7a5f, #3cd9b3);
+  --color-fresh-surface: light-dark(rgb(60 217 179 / 0.12), rgb(60 217 179 / 0.14));
+  --color-fresh-line: light-dark(rgb(60 217 179 / 0.45), rgb(60 217 179 / 0.35));
+
+  /* Anytype mint (anytype.design.md): only for what's live or new. `mint` is for dots, `mint-text` reads as text. */
+  --color-mint: #3cd9b3;
+  --color-mint-text: light-dark(#0f7a5f, #3cd9b3);
+  --color-nav-active: #3c3c3c;
 
   /* Application statuses (dots and bars; the label next to them is ink) */
-  --color-status-draft: light-dark(#a29d94, #827c73);
-  --color-status-sent: oklch(0.62 0.09 250);
-  --color-status-screening: oklch(0.62 0.09 205);
-  --color-status-interview: oklch(0.6 0.09 295);
-  --color-status-offer: oklch(0.68 0.1 80);
-  --color-status-accepted: oklch(0.6 0.1 150);
-  --color-status-rejected: oklch(0.58 0.1 30);
-  --color-status-declined: light-dark(#6f6a62, #958f86);
+  --color-status-draft: light-dark(#c4c4c4, #5c5c5c);
+  --color-status-sent: light-dark(#8f8f8f, #8a8a8a);
+  --color-status-screening: light-dark(#4a4a4a, #c4c4c4);
+  --color-status-interview: #3cd9b3;
+  --color-status-offer: #1fae8a;
+  --color-status-accepted: #0f7a5f;
+  --color-status-rejected: #c0563f;
+  --color-status-declined: light-dark(#777777, #909090);
 
   /* Radii: crisp, minimal, flat */
   --radius-control: 6px; /* buttons, inputs, nav items */
   --radius-toast: 10px;
-  --radius-card: 8px;
-  --radius-panel: 10px; /* large cards and panels */
+  --radius-card: 0px;
+  --radius-panel: 0px; /* large cards and panels */
   --radius-dialog: 12px;
 
   /* Shadows: minimal at rest, reserved for floating surfaces (menus, dialogs, toasts). */
@@ -120,23 +125,23 @@
      card titles, primary reading text, and quiet metadata. */
   --text-label: 12px; /* field labels, eyebrow captions */
   --text-label--line-height: 1.4;
-  --text-meta: 12.5px; /* secondary lines, timestamps, counts */
+  --text-meta: 12px; /* secondary lines, timestamps, counts */
   --text-meta--line-height: 1.45;
-  --text-control: 13.5px; /* chips, compact rows */
+  --text-control: 13px; /* chips, compact rows */
   --text-control--line-height: 1.4;
-  --text-field: 14.5px; /* input text, primary list titles */
+  --text-field: 14px; /* input text, primary list titles */
   --text-field--line-height: 1.4;
-  --text-lead: 15px; /* page introductions */
+  --text-lead: 14px; /* page introductions */
   --text-lead--line-height: 1.55;
-  --text-card: 16.5px; /* card headings */
+  --text-card: 16px; /* card headings */
   --text-card--line-height: 1.3;
   --text-card--letter-spacing: -0.01em;
   --text-card--font-weight: 600;
-  --text-section: 21px; /* section titles */
+  --text-section: 18px; /* section titles */
   --text-section--line-height: 1.25;
   --text-section--letter-spacing: -0.015em;
   --text-section--font-weight: 600;
-  --text-title: 34px; /* page titles */
+  --text-title: 26px; /* page titles */
   --text-title--line-height: 1.12;
   --text-title--letter-spacing: -0.02em;
   --text-title--font-weight: 500;
@@ -174,8 +179,10 @@
 
 /* Fonts come from next/font (src/fonts), which sets the --typeface-* variables at runtime. */
 @theme inline {
-  --font-sans: var(--typeface-geist);
-  --font-serif: var(--typeface-newsreader);
+  --font-sans: var(--typeface-inter);
+  /* Titles that say font-serif are set in Inter; the one editorial line per screen uses font-display. */
+  --font-serif: var(--typeface-inter);
+  --font-display: var(--typeface-playfair);
   --font-mono: var(--typeface-plex-mono);
   --font-plex-sans: var(--typeface-plex-sans);
   --font-garamond: var(--typeface-eb-garamond);

@@ -22,14 +22,14 @@ test("shows the funnel as the data has it", async ({ page }) => {
   await expect(figure("sent")).toHaveText(String(sent));
   await expect(figure("heard back")).toHaveText(`${Math.round((heard / sent) * 100)}%`);
   await expect(figure("reached interview")).toHaveText(String(interview));
-  await expect(page.getByText(`You've sent ${sent} applications and heard back from ${heard}.`)).toBeVisible();
+  await expect(page.getByText(`You sent ${sent} applications and heard back from ${heard}.`)).toBeVisible();
 
   // One more heard back.
   await page.goto("/applications?view=table");
   await page.getByLabel("Status of Product Designer, Mobile, Kestrel Maps").selectOption("SCREENING");
   await expect(page.getByText("In screening. They're taking a look.")).toBeVisible();
   await page.goto("/");
-  await expect(page.getByText(`You've sent ${sent} applications and heard back from ${heard + 1}.`)).toBeVisible();
+  await expect(page.getByText(`You sent ${sent} applications and heard back from ${heard + 1}.`)).toBeVisible();
 });
 
 test("the time filter scopes the figures and is remembered (E9-8)", async ({ page }) => {
@@ -39,7 +39,7 @@ test("the time filter scopes the figures and is remembered (E9-8)", async ({ pag
   await page.goto("/");
   await page.getByRole("radio", { name: "Last 30 days" }).click();
   await expect(page).toHaveURL(/\?period=30d$/);
-  await expect(page.getByText(`In the last 30 days you've sent ${recent.sent} applications`)).toBeVisible();
+  await expect(page.getByText(`In the last 30 days you sent ${recent.sent} applications`)).toBeVisible();
   const funnel = page.getByRole("region", { name: "Your funnel" });
   await expect(funnel.locator("dt", { hasText: "sent" }).locator("xpath=following-sibling::dd")).toHaveText(String(recent.sent));
   await expect(page.getByRole("region", { name: "Week by week" })).toContainText(`You started ${recent.started} applications`);
@@ -49,13 +49,13 @@ test("the time filter scopes the figures and is remembered (E9-8)", async ({ pag
   await expect(page.getByRole("radio", { name: "Last 30 days" })).toBeChecked();
   await page.getByRole("radio", { name: "All time" }).click();
   await expect(page).toHaveURL(/\?period=all$/);
-  await expect(page.getByText(/^You've sent/)).toBeVisible();
+  await expect(page.getByText(/^You sent/)).toBeVisible();
 });
 
-test("interview dates show in Worth a look, and moving to Interview asks for one (E9-9)", async ({ page }) => {
+test("interview dates show in Needs you today, and moving to Interview asks for one (E9-9)", async ({ page }) => {
   // The demo's interview is tomorrow.
   await page.goto("/");
-  const worth = page.getByRole("region", { name: "Worth a look" });
+  const worth = page.getByRole("region", { name: "Needs you today" });
   const first = worth.getByRole("link").first();
   await expect(first).toContainText("Northstar Health");
   await expect(first).toContainText("Soon");
@@ -86,7 +86,7 @@ test("interview dates show in Worth a look, and moving to Interview asks for one
 
 test("the follow-up threshold is a setting (E9-9)", async ({ page }) => {
   await page.goto("/");
-  const worth = page.getByRole("region", { name: "Worth a look" });
+  const worth = page.getByRole("region", { name: "Needs you today" });
   const threshold = worth.getByLabel("Suggest a follow-up after");
   await expect(threshold).toHaveValue("7");
   const nudges = worth.getByRole("link").filter({ hasText: "No news for" });

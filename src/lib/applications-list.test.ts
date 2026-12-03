@@ -85,7 +85,7 @@ describe("sortRows (E9-3)", () => {
 describe("listSummary (LST-1)", () => {
   it("counts who's waiting and who's talking", () => {
     expect(listSummary(["DRAFT", "SENT", "SCREENING", "INTERVIEW", "OFFER", "REJECTED"])).toBe(
-      "6 applications: 2 waiting to hear back, 2 in conversation. Nice momentum.",
+      "6 applications: 2 waiting to hear back, 2 in conversation.",
     );
     expect(listSummary(["SENT"])).toBe("1 application: 1 waiting to hear back, 0 in conversation.");
   });

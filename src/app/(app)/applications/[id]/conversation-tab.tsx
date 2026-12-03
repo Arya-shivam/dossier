@@ -9,7 +9,7 @@ import type { EmailView } from "@/lib/google/inbox-data";
  */
 export function ConversationTab({ emails, aiReady, timeZone, reading }: { emails: EmailView[]; aiReady: boolean; timeZone?: string; reading: boolean }) {
   return (
-    <div className="flex flex-1 flex-col items-center gap-4 overflow-auto bg-canvas px-10 pt-11 pb-16">
+    <div className="flex flex-1 flex-col items-center gap-4 overflow-auto bg-canvas px-10 max-sm:px-4 pt-11 pb-16">
       <div className="flex w-full max-w-[680px] flex-wrap justify-between gap-x-3 gap-y-1 text-meta text-muted">
         <span>Conversation</span>
         <span>{reading ? "From your Gmail · checked every few minutes" : "Reading replies is off in Settings → Google"}</span>

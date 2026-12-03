@@ -143,7 +143,7 @@ export function listSummary(statuses: readonly ApplicationStatus[]): string {
   const waiting = count(ApplicationStatus.SENT, ApplicationStatus.SCREENING);
   const talking = count(ApplicationStatus.INTERVIEW, ApplicationStatus.OFFER);
   const total = `${statuses.length} ${statuses.length === 1 ? "application" : "applications"}`;
-  return `${total}: ${waiting} waiting to hear back, ${talking} in conversation.${talking > 0 ? " Nice momentum." : ""}`;
+  return `${total}: ${waiting} waiting to hear back, ${talking} in conversation.`;
 }
 
 /** "Today", "Yesterday", "3 days ago", "2 weeks ago", counting calendar days in the server's time zone. */

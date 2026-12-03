@@ -1,8 +1,8 @@
 import { cookies } from "next/headers";
 import { after } from "next/server";
 
-import { countAgentQueue } from "@/lib/agent/view";
 import { verifySession } from "@/lib/auth/session";
+import { isDesktopMode } from "@/lib/desktop-bootstrap";
 import { inboxCount } from "@/lib/google/inbox-data";
 import { loadProfileName } from "@/lib/profile-data";
 import { loadSettings } from "@/lib/settings-data";
@@ -30,10 +30,13 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const zone = await userTimeZone();
   after(() => rememberBrowserTimeZone(zone));
 
-  const [name, settings, jar] = await Promise.all([loadProfileName(), loadSettings(), cookies()]);
+  const [name, settings, jar, waiting] = await Promise.all([
+    loadProfileName(),
+    loadSettings(),
+    cookies(),
+    inboxCount().catch(() => 0),
+  ]);
   const userName = name.trim() || "New user";
-  // Replies waiting for an answer or a link, on the Inbox item; the job agent's finds and drafts on its own (E16-6).
-  const [waiting, agent] = await Promise.all([inboxCount().catch(() => 0), countAgentQueue().catch(() => 0)]);
 
   return (
     <div className="flex min-h-screen">
@@ -48,8 +51,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         update={updateNotice(settings)}
         currentVersion={appVersion}
         collapsed={parseSidebarCollapsed(jar.get(SIDEBAR_COOKIE)?.value)}
-        counts={{ ...(waiting > 0 ? { "/inbox": waiting } : {}), ...(agent > 0 ? { "/agent": agent } : {}) }}
+        counts={waiting > 0 ? { "/inbox": waiting } : undefined}
         colorScheme={parseColorScheme(jar.get(COLOR_SCHEME_COOKIE)?.value)}
+        desktopMode={isDesktopMode()}
       />
       {/* The screen sits in a white panel inset from the shell. Each screen
           starts with its page bar (PageHeader or PageBar), which draws the

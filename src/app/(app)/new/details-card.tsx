@@ -21,7 +21,7 @@ export function DetailsCard({ details, onChange }: { details: Details; onChange:
   const set = (field: keyof Details, value: string) => onChange({ ...details, [field]: value });
   return (
     <Card className="grid grid-cols-1 gap-x-[18px] gap-y-5 sm:grid-cols-2">
-      <h2 tabIndex={-1} className="text-[15px] font-medium sm:col-span-2">
+      <h2 tabIndex={-1} className="text-field font-medium sm:col-span-2">
         The application
       </h2>
       <Input

@@ -105,7 +105,7 @@ function InterviewForm({
       }}
     >
       <div className="flex flex-col gap-1">
-        <h2 className="text-[15px] font-medium">{asking ? "When's the interview?" : "Next interview"}</h2>
+        <h2 className="text-field font-medium">{asking ? "When's the interview?" : "Next interview"}</h2>
         <p className="text-meta text-muted">{asking ? "Optional. " : ""}It shows on your dashboard, flagged the day before.</p>
       </div>
       <Input type="datetime-local" label="Date and time" value={value} onChange={(event) => setValue(event.target.value)} required />

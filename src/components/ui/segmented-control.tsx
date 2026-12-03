@@ -39,7 +39,7 @@ export function SegmentedControl<T extends string>({
       onValueChange={onValueChange as ((value: string) => void) | undefined}
       className={cn(
         "inline-flex w-fit bg-track p-[3px]",
-        size === "md" ? "rounded-[10px]" : "rounded-[9px]",
+        "rounded-full",
         className,
       )}
       {...props}
@@ -51,8 +51,8 @@ export function SegmentedControl<T extends string>({
           className={cn(
             "text-ink disabled:cursor-not-allowed disabled:text-muted data-[state=checked]:bg-card data-[state=checked]:shadow-raised",
             size === "md"
-              ? "rounded-control px-3.5 py-[7px] text-control font-medium"
-              : "rounded-[7px] px-3 py-1.5 text-meta",
+              ? "rounded-full px-3.5 py-[7px] text-control font-medium"
+              : "rounded-full px-3 py-1.5 text-meta",
           )}
         >
           {option.label}

@@ -88,7 +88,7 @@ export function UnitFrame({
       {editing && <UnitEditor unit={unit} saving={saving} onCancel={onCancel} onSave={onSave} />}
       {flagged && <CheckThis facts={unit.unverified!} />}
       {busy ? (
-        <span className={cn(styles.status, "rounded-[6px] border border-line-popover bg-card px-2 py-1 font-sans text-[11.5px] leading-[1.2] text-muted")}>
+        <span className={cn(styles.status, "rounded-[6px] border border-line-popover bg-card px-2 py-1 font-sans text-label leading-[1.2] text-muted")}>
           Rewriting…
         </span>
       ) : (
