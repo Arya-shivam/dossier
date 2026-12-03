@@ -40,6 +40,7 @@ pub fn run() {
         app_port: config::PREFERRED_APP_PORT,
     }));
     let shutting_down = Arc::new(AtomicBool::new(false));
+    let boot_ready = Arc::new(AtomicBool::new(false));
 
     tauri::Builder::default()
         // Enforce single instance so two Dossier processes never fight over pgdata/.
@@ -57,29 +58,40 @@ pub fn run() {
             let paths = init_runtime_paths(data_dir)?;
             let app_port = paths.app_port;
 
-            // Recreate or attach navigation interceptor to main window so external
-            // URLs (Google OAuth consent, GitHub OAuth, job postings) always open
-            // in the user's system browser (RFC 8252 / ADR-007).
-            if let Some(existing) = app.get_webview_window("main") {
-                let _ = existing.close();
-            }
+            // Create the main window in setup() so the navigation interceptor is
+            // attached from the first frame: external URLs (Google OAuth consent,
+            // GitHub OAuth, job postings) always open in the user's system browser
+            // (RFC 8252 / ADR-007).
             let nav_handle = app_handle.clone();
             let main_window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Dossier")
+                .title("Almanac")
                 .inner_size(1340.0, 860.0)
                 .min_inner_size(960.0, 640.0)
                 .center()
                 .on_navigation(move |url| handle_navigation(&nav_handle, url, app_port))
                 .build()?;
 
-            // Hide to tray when user clicks [X] unless we are actively quitting (ADR-006).
+            // Hide to tray when user clicks [X] after boot succeeds (ADR-006).
+            // If boot has not completed yet (e.g. showing a startup error), closing
+            // the window quits cleanly instead of trapping an error splash in the tray.
             let close_flag = Arc::clone(&shutting_down);
+            let close_ready = Arc::clone(&boot_ready);
+            let close_runtime = Arc::clone(&runtime);
+            let close_handle = app_handle.clone();
             let win_for_close = main_window.clone();
             main_window.on_window_event(move |event| {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     if !close_flag.load(Ordering::SeqCst) {
                         api.prevent_close();
-                        let _ = win_for_close.hide();
+                        if close_ready.load(Ordering::SeqCst) {
+                            let _ = win_for_close.hide();
+                        } else {
+                            trigger_clean_shutdown(
+                                close_handle.clone(),
+                                Arc::clone(&close_runtime),
+                                Arc::clone(&close_flag),
+                            );
+                        }
                     }
                 }
             });
@@ -94,16 +106,22 @@ pub fn run() {
             // Boot Embedded PostgreSQL -> Migrations -> Next.js sidecar off the UI thread.
             let boot_handle = app_handle.clone();
             let boot_runtime = Arc::clone(&runtime);
+            let boot_ready_flag = Arc::clone(&boot_ready);
             tauri::async_runtime::spawn(async move {
-                if let Err(err) = boot_sequence(&boot_handle, boot_runtime, paths).await {
-                    report_splash_error(&boot_handle, &err);
+                match boot_sequence(&boot_handle, boot_runtime, paths).await {
+                    Ok(()) => {
+                        boot_ready_flag.store(true, Ordering::SeqCst);
+                    }
+                    Err(err) => {
+                        report_splash_error(&boot_handle, &err);
+                    }
                 }
             });
 
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running Dossier Desktop");
+        .expect("error while running Almanac Desktop");
 }
 
 /// Asynchronous boot pipeline (see 02-LLD.md §3.1).
@@ -132,7 +150,7 @@ async fn boot_sequence<R: Runtime>(
         .await
         .map_err(|e| format!("Migration task panicked: {e}"))??;
 
-    update_splash_status(app, "Starting Dossier workspace server…");
+    update_splash_status(app, "Starting Almanac workspace server…");
     let mut sidecar = ManagedSidecar::spawn(&sidecar_root, &paths, &database_url)?;
     sidecar.wait_until_healthy(paths.app_port).await?;
 
@@ -150,7 +168,7 @@ async fn boot_sequence<R: Runtime>(
     if let Some(window) = app.get_webview_window("main") {
         window
             .navigate(url)
-            .map_err(|e| format!("Failed to navigate WebView to Dossier: {e}"))?;
+            .map_err(|e| format!("Failed to navigate WebView to Almanac: {e}"))?;
     }
 
     Ok(())
@@ -178,23 +196,33 @@ fn trigger_clean_shutdown<R: Runtime>(
     });
 }
 
+/// Returns true for URLs that should stay inside the Dossier WebView (bundled
+/// splash assets, in-app blob/data downloads, and our own loopback server).
+fn is_internal_url(url: &Url, app_port: u16) -> bool {
+    let scheme = url.scheme();
+    if matches!(scheme, "tauri" | "about" | "blob" | "data") {
+        return true;
+    }
+    let host = url.host_str().unwrap_or_default();
+    if matches!(scheme, "http" | "https") && host == "tauri.localhost" {
+        return true;
+    }
+    if scheme == "http"
+        && matches!(host, "127.0.0.1" | "localhost")
+        && url.port_or_known_default() == Some(app_port)
+    {
+        return true;
+    }
+    false
+}
+
 /// Allows splash assets and our own loopback port inside WebView; routes every
 /// external http(s) URL (OAuth consent, job postings) to the OS system browser.
 fn handle_navigation<R: Runtime>(app: &AppHandle<R>, url: &Url, app_port: u16) -> bool {
-    let scheme = url.scheme();
-    if scheme == "tauri" || scheme == "about" {
+    if is_internal_url(url, app_port) {
         return true;
     }
-    if scheme == "http" {
-        let host = url.host_str().unwrap_or_default();
-        if (host == "127.0.0.1" || host == "localhost") && url.port_or_known_default() == Some(app_port) {
-            return true;
-        }
-        if host == "tauri.localhost" {
-            return true;
-        }
-    }
-    if scheme == "https" || scheme == "http" {
+    if matches!(url.scheme(), "https" | "http") {
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
         return false;
     }
@@ -222,14 +250,46 @@ fn report_splash_error<R: Runtime>(app: &AppHandle<R>, error: &str) {
 }
 
 #[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn internal_navigation_rules_allow_loopback_and_block_external_oauth() {
+        assert!(is_internal_url(&Url::parse("http://tauri.localhost/index.html").unwrap(), 3030));
+        assert!(is_internal_url(&Url::parse("https://tauri.localhost/index.html").unwrap(), 3030));
+        assert!(is_internal_url(&Url::parse("http://127.0.0.1:3030/dashboard").unwrap(), 3030));
+        assert!(is_internal_url(&Url::parse("http://localhost:3030/api/desktop/session").unwrap(), 3030));
+        assert!(is_internal_url(&Url::parse("blob:http://127.0.0.1:3030/abc").unwrap(), 3030));
+        assert!(!is_internal_url(&Url::parse("http://127.0.0.1:9999/other").unwrap(), 3030));
+        assert!(!is_internal_url(&Url::parse("https://accounts.google.com/o/oauth2/v2/auth").unwrap(), 3030));
+    }
+
+    #[test]
+    fn tauri_conf_leaves_windows_empty_because_setup_creates_main() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid tauri.conf.json");
+        let windows = conf["app"]["windows"]
+            .as_array()
+            .expect("app.windows must be an array");
+        assert!(
+            windows.is_empty(),
+            "app.windows must be empty so setup() creates `main` once with on_navigation attached"
+        );
+    }
+}
+
+#[cfg(test)]
 mod e2e_smoke_tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpStream;
 
-    fn http_get(port: u16, path: &str) -> String {
+    fn http_get(port: u16, path: &str, cookie: Option<&str>) -> String {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect loopback");
-        let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        let cookie_header = cookie.map(|c| format!("Cookie: {c}\r\n")).unwrap_or_default();
+        let req = format!(
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{cookie_header}Connection: close\r\n\r\n"
+        );
         stream.write_all(req.as_bytes()).expect("write request");
         let mut response = String::new();
         stream.read_to_string(&mut response).expect("read response");
@@ -262,16 +322,38 @@ mod e2e_smoke_tests {
 
             // 1. Exchange single-use launch token for encrypted HttpOnly session cookie.
             let handshake_path = format!("/api/desktop/session?token={}", paths.launch_token);
-            let first = http_get(paths.app_port, &handshake_path);
+            let first = http_get(paths.app_port, &handshake_path, None);
             if !(first.starts_with("HTTP/1.1 307") || first.starts_with("HTTP/1.1 302")) {
                 return Err(format!("expected redirect on first launch handshake, got:\n{first}"));
             }
-            if !first.to_ascii_lowercase().contains("set-cookie: dossier_session=") {
-                return Err(format!("expected dossier_session cookie, got:\n{first}"));
+            let expected_loc = format!("location: http://127.0.0.1:{}/", paths.app_port);
+            if !first.to_ascii_lowercase().contains(&expected_loc) {
+                return Err(format!("expected redirect to stay on 127.0.0.1 ({expected_loc}), got:\n{first}"));
+            }
+            let cookie_pair = first
+                .lines()
+                .find_map(|line| {
+                    let lower = line.to_ascii_lowercase();
+                    if lower.starts_with("set-cookie:") && lower.contains("dossier_session=") {
+                        line.split_once(':')
+                            .map(|(_, v)| v.trim().split(';').next().unwrap_or("").to_string())
+                    } else {
+                        None
+                    }
+                })
+                .ok_or_else(|| format!("expected dossier_session cookie, got:\n{first}"))?;
+
+            // 2. Following the redirect to `/` with the issued cookie must render 200 OK (not /login).
+            let dashboard = http_get(paths.app_port, "/", Some(&cookie_pair));
+            if !dashboard.starts_with("HTTP/1.1 200") {
+                return Err(format!(
+                    "expected 200 OK on authenticated GET /, got:\n{}",
+                    dashboard.lines().take(15).collect::<Vec<_>>().join("\n")
+                ));
             }
 
-            // 2. Replaying the same launch token must be rejected with 403.
-            let replay = http_get(paths.app_port, &handshake_path);
+            // 3. Replaying the same launch token must be rejected with 403.
+            let replay = http_get(paths.app_port, &handshake_path, None);
             if !replay.starts_with("HTTP/1.1 403") {
                 return Err(format!("expected 403 on launch token replay, got:\n{replay}"));
             }
@@ -282,6 +364,11 @@ mod e2e_smoke_tests {
         // 3. Always execute ordered teardown: stop Next.js sidecar first, then Embedded PostgreSQL.
         sidecar.stop();
         db.stop().await;
+        if outcome.is_err() {
+            if let Ok(log) = std::fs::read_to_string(paths.logs_dir.join("server.log")) {
+                eprintln!("=== smoke test server.log ===\n{log}");
+            }
+        }
         let _ = std::fs::remove_dir_all(&temp_root);
 
         outcome.expect("desktop E2E boot & handshake smoke failed");

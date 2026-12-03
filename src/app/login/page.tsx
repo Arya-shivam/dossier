@@ -14,15 +14,15 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const { next } = await searchParams;
 
   return (
-    // The form on the panel's colour, a warm wash on the right.
+    // The form on white, the pastel wash on the right.
     <main className="grid min-h-screen bg-surface min-[960px]:grid-cols-2">
       <div className="flex items-center justify-center px-8 py-12">
       <div className="flex w-full max-w-[400px] flex-col gap-8">
         <div className="flex flex-col items-start gap-2">
           <BrandMark className="size-10" />
           <div className="flex flex-col">
-            <div className="font-serif text-[30px] font-medium tracking-[-0.01em]">Dossier</div>
-            <div className="text-sm text-muted">Your job search, on your server</div>
+            <div className="font-serif text-[30px] font-medium tracking-[-0.01em]">Almanac</div>
+            <div className="text-sm text-muted">Your daily hub &amp; career workspace</div>
           </div>
         </div>
         <LoginForm next={typeof next === "string" ? next : undefined} />
@@ -33,11 +33,12 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
         </p>
       </div>
       </div>
+      {/* anytype.design.md's pastel wash: the one gradient in the app, on the one screen nobody works in. */}
       <div
         aria-hidden="true"
-        className="hidden bg-[linear-gradient(to_left,color-mix(in_srgb,var(--color-ink)_9%,transparent)_0%,transparent_65%)] min-[960px]:grid min-[960px]:place-items-center"
+        className="hidden bg-[linear-gradient(135deg,#ffedbe_0%,#cdffea_35%,#b9eeff_68%,#e7d4ff_100%)] min-[960px]:grid min-[960px]:place-items-center dark:opacity-25"
       >
-        <BrandMark className="size-40 opacity-90 shadow-dialog rounded-[36px]" />
+        <BrandMark className="size-40" />
       </div>
     </main>
   );

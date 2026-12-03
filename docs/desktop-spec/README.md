@@ -70,6 +70,7 @@ Read the specification in order from architectural overview to concrete module d
      - **ADR-013:** In-App Encrypted Monid API Key Storage (Replacing Env-Only Setup)
      - **ADR-014:** Graceful Partial-Channel Monid Quotes & Profile/Resume Skill Keyword Fallback
      - **ADR-015:** Align Monid X Search (`anyapi /twitter.search`) to Cursorless `lynx` Single-Page Contract
+     - **ADR-016:** Almanac Rebrand, Repository Redirects & Zero-Migration Storage Compatibility
 
 ---
 

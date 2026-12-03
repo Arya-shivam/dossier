@@ -6,10 +6,12 @@ import { useRef, useState } from "react";
 import { toast } from "@/components/toast";
 import { buttonClassName } from "@/components/ui/button";
 
+import { PRIVACY_GUIDE_URL } from "@/lib/releases";
+
 import { chooseUsagePing } from "./actions";
 
 /** PRIVACY.md's section on the usage ping, for the rest of what the question says. */
-export const USAGE_PING_PRIVACY_URL = "https://github.com/AienTech/dossier/blob/main/PRIVACY.md#usage-ping";
+export const USAGE_PING_PRIVACY_URL = `${PRIVACY_GUIDE_URL}#usage-ping`;
 
 const LINK = "font-medium text-ink underline underline-offset-2";
 
@@ -47,16 +49,16 @@ export function UsagePingDialog({ host }: { host: string }) {
           }}
           className="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-32px)] w-[min(520px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-dialog border border-line-popover bg-card p-6 shadow-menu focus:outline-none"
         >
-          <Dialog.Title className="font-serif text-[22px] leading-tight">Send a daily usage ping?</Dialog.Title>
+          <Dialog.Title className="font-serif text-section leading-tight">Send a daily usage ping?</Dialog.Title>
           <Dialog.Description asChild>
             <div className="flex flex-col gap-2.5 text-sm text-muted">
               <p>
-                Once on each day you use Dossier, your server would send <span className="text-ink">{host}</span> a random install ID and
+                Once on each day you use Almanac, your server would send <span className="text-ink">{host}</span> a random install ID and
                 the version number, so the project knows how many installs are in use and how often.
               </p>
               <ul className="flex list-disc flex-col gap-1 pl-5">
                 <li>Nothing else: no profile, documents, applications, settings or server address. The receiver doesn&apos;t keep the address the ping comes from.</li>
-                <li>It goes to the Dossier project&apos;s maintainer, on the project&apos;s own server in Germany. No other service handles it on the way.</li>
+                <li>It goes to the Almanac project&apos;s maintainer, on the project&apos;s own server in Germany. No other service handles it on the way.</li>
                 <li>What it keeps is deleted after a year.</li>
               </ul>
               <p>

@@ -1,5 +1,4 @@
-import { LogOut, Plus } from "lucide-react";
-import Link from "next/link";
+import { LogOut } from "lucide-react";
 
 import { BrandMark } from "@/components/brand-mark";
 import { signOut } from "@/lib/auth/actions";
@@ -19,9 +18,8 @@ function initials(name: string): string {
 }
 
 /**
- * The signed-in sidebar: brand header, "+ New application", navigation, a
- * notice while a newer release is out, the theme switch and a link to the
- * repository, and the account footer.
+ * The signed-in sidebar: brand header, navigation, an optional update notice,
+ * theme switch, repository link, and the compact account footer.
  */
 export function Sidebar({
   userName,
@@ -30,6 +28,7 @@ export function Sidebar({
   collapsed,
   colorScheme,
   counts,
+  desktopMode = false,
 }: {
   userName: string;
   update: Release | null;
@@ -40,6 +39,8 @@ export function Sidebar({
   colorScheme?: ColorScheme;
   /** Badges by nav item, e.g. replies waiting in the inbox. */
   counts?: Record<string, number>;
+  /** Hide redundant Sign out action in single-user desktop mode. */
+  desktopMode?: boolean;
 }) {
   return (
     <SidebarFrame
@@ -48,24 +49,13 @@ export function Sidebar({
         <>
           <BrandMark />
           <div className="flex min-w-0 flex-col group-data-collapsed/sidebar:hidden">
-            <span className="font-serif text-2xl leading-none font-medium tracking-[-0.01em]">Dossier</span>
-            <span className="truncate text-xs text-muted">Your job search, on your server</span>
+            <span className="font-serif text-2xl leading-none font-medium tracking-[-0.01em]">Almanac</span>
+            <span className="truncate text-xs text-muted">Daily hub &amp; career tracker</span>
           </div>
         </>
       }
     >
       <div className="flex flex-1 flex-col gap-1 p-2 group-data-collapsed/sidebar:px-1">
-        {/* Always a fresh start, whatever an open draft holds (E7-7). */}
-        <Link
-          href="/new?fresh=1"
-          title="New application"
-          className="mb-2 flex min-h-[34px] items-center gap-1.5 rounded-control bg-primary px-3 text-sm font-semibold text-on-primary shadow-cta hover:bg-primary-hover hover:text-on-primary motion-safe:transition-colors group-data-collapsed/sidebar:justify-center group-data-collapsed/sidebar:px-1.5"
-        >
-          <Plus size={16} aria-hidden="true" className="shrink-0" />
-          {/* Hidden while collapsed, but still the link's name. */}
-          <span className="group-data-collapsed/sidebar:sr-only">New application</span>
-        </Link>
-
         <NavLinks counts={counts} />
       </div>
 
@@ -76,8 +66,8 @@ export function Sidebar({
       )}
 
       <div className="flex flex-col gap-0.5 border-t border-line p-2 group-data-collapsed/sidebar:px-1">
-        <ThemeToggle serverScheme={colorScheme} />
         <RepositoryLink />
+        <ThemeToggle serverScheme={colorScheme} />
       </div>
 
       <div className="flex items-center gap-2 border-t border-line px-4 py-3 group-data-collapsed/sidebar:flex-col group-data-collapsed/sidebar:px-1">
@@ -90,18 +80,20 @@ export function Sidebar({
         </span>
         <span className="flex min-w-0 flex-1 flex-col group-data-collapsed/sidebar:hidden">
           <span className="truncate text-xs font-medium">{userName}</span>
-          <span className="truncate text-[11px] text-muted">Self-hosted · v{currentVersion}</span>
+          <span className="truncate text-[11px] text-muted">v{currentVersion}</span>
         </span>
-        <form action={signOut}>
-          <button
-            type="submit"
-            aria-label="Sign out"
-            title="Sign out"
-            className="grid size-[26px] place-items-center rounded-control text-muted hover:bg-hover hover:text-ink"
-          >
-            <LogOut size={15} aria-hidden="true" />
-          </button>
-        </form>
+        {!desktopMode && (
+          <form action={signOut}>
+            <button
+              type="submit"
+              aria-label="Sign out"
+              title="Sign out"
+              className="grid size-[26px] place-items-center rounded-control text-muted hover:bg-hover hover:text-ink"
+            >
+              <LogOut size={15} aria-hidden="true" />
+            </button>
+          </form>
+        )}
       </div>
     </SidebarFrame>
   );

@@ -1,14 +1,14 @@
 import { cn } from "@/lib/cn";
 
-/** Dossier's "D" mark, as in src/app/icon.svg, in the primary colours, so it turns light in the dark scheme. Decorative: put the name next to it. */
+/** Almanac's "A" mark, matching src/app/icon.svg, in the primary colours so it adapts to light and dark themes. Decorative: put the name next to it. */
 export function BrandMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 64 64" aria-hidden="true" className={cn("size-8 shrink-0", className)}>
       <rect width="64" height="64" rx="14.08" className="fill-primary" />
       <path
         className="fill-on-primary"
-        transform="matrix(0.02844 0 0 -0.02844 10.214 51.200)"
-        d="M1179.8 691.9Q1179.8 974 1032.5 1107.7Q885.3 1241.3 625.7 1241.3H354.9L338.3 1350H674.8Q936.6 1350 1111 1279.8Q1285.4 1209.6 1372.4 1068.2Q1459.5 926.8 1459.5 714.2Q1459.5 486.8 1357.2 327.4Q1254.8 168 1077.9 84Q900.9 0 678.3 0H338.3L354.9 108.7H646.1Q807.3 108.7 927.1 168.3Q1047 227.8 1113.4 356.5Q1179.8 485.1 1179.8 691.9ZM72.3 0V41L223.4 95.9V1254.2L72.3 1308.9V1350H489.4V0Z"
+        fillRule="evenodd"
+        d="M30.4 13H33.6L48.5 48.2L52 48.6V51H38.5V48.6L41.8 48.2L38.4 40H23.8L20.4 48.2L24.2 48.6V51H12V48.6L15.5 48.2L30.4 13ZM31.1 21.8L25 36.8H37.1L31.1 21.8Z"
       />
     </svg>
   );

@@ -7,7 +7,7 @@ import { toast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Toggle } from "@/components/ui/toggle";
-import { UPGRADE_GUIDE_URL, type Release } from "@/lib/releases";
+import { RELEASES_REPOSITORY, REPOSITORY_URL, UPGRADE_GUIDE_URL, type Release } from "@/lib/releases";
 
 import { chooseUsagePing } from "../actions";
 import { USAGE_PING_PRIVACY_URL } from "../usage-ping-dialog";
@@ -71,7 +71,7 @@ export function AboutSection({ facts, usagePing, updates }: { facts: AboutFacts;
     : fromEnv
       ? `Set with DOSSIER_TELEMETRY=${usagePing.choice} on the server, which decides while it's set. Change it there.`
       : pinging
-        ? `On. Once on each day Dossier is used, the server sends ${usagePing.host} ${usagePing.id ? `this install's ID (${usagePing.id})` : "this install's ID, made with the first ping,"} and the version number. Nothing else.`
+        ? `On. Once on each day Almanac is used, the server sends ${usagePing.host} ${usagePing.id ? `this install's ID (${usagePing.id})` : "this install's ID, made with the first ping,"} and the version number. Nothing else.`
         : answered
           ? "Off. Nothing is sent, and this install's ID is forgotten."
           : "Not answered yet, so nothing is sent.";
@@ -94,15 +94,28 @@ export function AboutSection({ facts, usagePing, updates }: { facts: AboutFacts;
 
   return (
     <>
-      <SettingsSectionIntro title="About this install">Free and open source. No accounts, no subscriptions.</SettingsSectionIntro>
+      <SettingsSectionIntro title="About this install">
+        Almanac is free and open source. No accounts, no subscriptions.{" "}
+        <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" className={LINK}>
+          GitHub ({RELEASES_REPOSITORY}) <span className="sr-only">(opens in a new tab)</span>
+        </a>
+      </SettingsSectionIntro>
       <Card padding="none" className="px-7 py-2">
         <dl>
           {facts.map(({ label, value }) => (
             <div key={label} className="flex justify-between gap-4 border-t border-line py-3.5 text-sm first:border-t-0">
               <dt className="text-muted">{label}</dt>
-              <dd className="text-right font-mono text-[13px] [overflow-wrap:anywhere]">{value}</dd>
+              <dd className="text-right font-mono text-control [overflow-wrap:anywhere]">{value}</dd>
             </div>
           ))}
+          <div className="flex justify-between gap-4 border-t border-line py-3.5 text-sm">
+            <dt className="text-muted">Repository</dt>
+            <dd className="text-right font-mono text-control [overflow-wrap:anywhere]">
+              <a href={REPOSITORY_URL} target="_blank" rel="noopener noreferrer" className={LINK}>
+                {RELEASES_REPOSITORY} <span className="sr-only">(opens in a new tab)</span>
+              </a>
+            </dd>
+          </div>
         </dl>
       </Card>
       <Card padding="none" className="px-7 py-4">
@@ -119,8 +132,8 @@ export function AboutSection({ facts, usagePing, updates }: { facts: AboutFacts;
           label="Check for updates daily"
           description={
             daily
-              ? "Once on each day Dossier is used, the server asks GitHub for the latest release, and the sidebar says when a newer one is out."
-              : "Off. Dossier only checks when you press Check for updates."
+              ? "Once on each day Almanac is used, the server asks GitHub for the latest release, and the sidebar says when a newer one is out."
+              : "Off. Almanac only checks when you press Check for updates."
           }
           checked={daily}
           onCheckedChange={switchDaily}
@@ -151,7 +164,7 @@ export function AboutSection({ facts, usagePing, updates }: { facts: AboutFacts;
       </div>
       <p className="text-meta text-muted">Checking asks GitHub for the latest release and sends nothing about you or this install, daily or when you press it.</p>
       <p className="text-meta text-muted">
-        The usage ping only goes once you agree. It tells the Dossier project&apos;s maintainer, on the project&apos;s own server, how many installs are in use and how often. The ID is random and says nothing about you, and what&apos;s kept is deleted after a year. To have the rows already kept for this install removed sooner, note its ID, switch the ping off, and send the ID to{" "}
+        The usage ping only goes once you agree. It tells the Almanac project&apos;s maintainer, on the project&apos;s own server, how many installs are in use and how often. The ID is random and says nothing about you, and what&apos;s kept is deleted after a year. To have the rows already kept for this install removed sooner, note its ID, switch the ping off, and send the ID to{" "}
         <a href="mailto:dossier.app@pm.me" className={LINK}>
           dossier.app@pm.me
         </a>

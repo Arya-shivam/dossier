@@ -39,7 +39,7 @@ const isReleasePage = (url: string) => url.startsWith(`https://github.com/${RELE
 export async function latestRelease(fetchImpl: typeof fetch = fetch, base = env.DOSSIER_UPDATES_TEST_BASE_URL): Promise<Release | null> {
   try {
     const response = await fetchImpl(`${base ?? "https://api.github.com"}/repos/${RELEASES_REPOSITORY}/releases/latest`, {
-      headers: { accept: "application/vnd.github+json", "user-agent": "Dossier" },
+      headers: { accept: "application/vnd.github+json", "user-agent": "Almanac" },
       signal: AbortSignal.timeout(10_000),
       cache: "no-store",
     });

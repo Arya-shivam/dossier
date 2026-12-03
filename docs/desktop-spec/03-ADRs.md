@@ -398,3 +398,30 @@ Open OAuth flows (both **Google** and **GitHub**) in the **system browser** retu
 ### Trade-offs & Revisit Trigger
 - **Trade-off:** Slicing a ~20-tweet page to 10 items discards the older half of the already-paid page in exchange for consistent per-channel review volume across all 8 sources.
 - **Revisit if:** Users want to inspect all ~20 posts returned in the single X page (or explicitly request a second page via `cursor`).
+
+---
+
+## ADR-016: Almanac Rebrand, Repository Redirects & Zero-Migration Storage Compatibility
+
+- **Status:** Accepted
+- **Context:** As the desktop app expanded beyond pure job-application tracking into a personal daily hub (Morning Briefing, Gmail digest, GitHub work log, Chrome learning, X bookmarks, and Monid job search), the user chose **Almanac** as the product name and requested that all repository, release, documentation, and privacy links redirect to their repository (`https://github.com/Arya-shivam/dossier`).
+- **Engineering Risk:** A naive global find-and-replace of `"dossier"` would silently break existing desktop installations: changing Tauri's `identifier` (`me.aien.dossier`) changes `%APPDATA%` (stranding the embedded PostgreSQL cluster, `data-dir/base-resume.pdf`, and `desktop.secret`), changing HKDF info strings (`"dossier ..."`) invalidates every encrypted API key and OAuth token in `Setting`, and changing `format: "dossier-export"` breaks JSON backup/theme imports.
+
+### Decisions & Rationale
+
+1. **Decouple Presentation Identity (`Almanac`) from Internal Storage/Crypto Identifiers (`me.aien.dossier` / `DOSSIER_*`)**
+   - **Decision:** Rebrand all user-facing surfaces — Next.js metadata & pages, sidebar & About section, OAuth/MCP user copy, Tauri `productName` (`"Almanac"`), window title, splash screen, system tray menu, editorial serif `"A"` `BrandMark` SVG, and regenerated raster app icons (`apple-icon.png`, `src-tauri/icons/*.png`, `icon.ico`, `icon.icns`) — while deliberately keeping `tauri.conf.json` `identifier: "me.aien.dossier"`, `DOSSIER_*` env vars, cookie/DB names, HKDF salt/info strings, and `dossier-export` format keys unchanged.
+   - **Why:** Gives a complete visual and product rebrand with **zero data loss, zero re-authentication, and zero DB/key re-encryption** for existing installs.
+
+2. **Centralize Repository & Docs Redirects in `src/lib/releases.ts` and Surface Them in Sidebar & Settings → About**
+   - **Decision:** Point `RELEASES_REPOSITORY`, `REPOSITORY_URL`, `UPGRADE_GUIDE_URL`, and `PRIVACY_GUIDE_URL` in `src/lib/releases.ts` to `https://github.com/Arya-shivam/dossier`, re-expose `<RepositoryLink />` in the app sidebar footer, add explicit clickable repository links in Settings → About and Settings → Claude connector, and update `README.md` (preserving AGPL-3.0 upstream attribution to `AienTech/dossier`).
+   - **Why:** Single source of truth for release checks, update notices, privacy links, and GitHub redirects so future forks or domain moves only require editing one file.
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** The dev Cargo binary remains `dossier-desktop.exe` (while NSIS/MSI/DMG installers and the window/tray display **Almanac**), and `%APPDATA%\me.aien.dossier` still carries the legacy folder name on disk.
+- **Revisit if:** Publishing a clean-slate v2.0 installer that includes a one-time directory/key migrator from `%APPDATA%\me.aien.dossier` to `%APPDATA%\com.aryashivam.almanac`.
+
+
+
+
+

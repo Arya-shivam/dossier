@@ -33,16 +33,16 @@ pub fn setup_tray<R: Runtime, F>(
 where
     F: Fn(AppHandle<R>) + Send + Sync + 'static,
 {
-    let open_item = MenuItem::with_id(app, MENU_OPEN, "Open Dossier", true, None::<&str>)?;
+    let open_item = MenuItem::with_id(app, MENU_OPEN, "Open Almanac", true, None::<&str>)?;
     let data_item = MenuItem::with_id(app, MENU_DATA_DIR, "Open Data Folder", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let quit_item = MenuItem::with_id(app, MENU_QUIT, "Quit Dossier", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, MENU_QUIT, "Quit Almanac", true, None::<&str>)?;
 
     let menu = Menu::with_items(app, &[&open_item, &data_item, &sep, &quit_item])?;
 
     let mut builder = TrayIconBuilder::with_id("dossier-tray")
         .menu(&menu)
-        .tooltip("Dossier — Running locally")
+        .tooltip("Almanac — Running locally")
         .show_menu_on_left_click(false)
         .on_menu_event(move |app_handle, event| match event.id.as_ref() {
             MENU_OPEN => show_main_window(app_handle),

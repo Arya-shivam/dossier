@@ -1,6 +1,6 @@
 //! Next.js standalone sidecar lifecycle & `/api/health` readiness probe (ADR-002).
 
-use crate::config::RuntimePaths;
+use crate::config::{normalize_host_path, RuntimePaths};
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -15,7 +15,7 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(60);
 const HEALTH_POLL_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Holds the running Node.js Next.js standalone server child process.
@@ -28,17 +28,19 @@ pub struct ManagedSidecar {
 pub fn resolve_sidecar_root(resource_dir: Option<PathBuf>) -> Result<PathBuf, String> {
     let mut candidates = Vec::new();
     if let Some(res) = resource_dir {
+        let res = normalize_host_path(res);
         candidates.push(res.join("sidecar"));
         candidates.push(res.join("resources").join("sidecar"));
     }
     if let Ok(cwd) = std::env::current_dir() {
+        let cwd = normalize_host_path(cwd);
         candidates.push(cwd.join("resources").join("sidecar"));
         candidates.push(cwd.join("src-tauri").join("resources").join("sidecar"));
     }
 
     for candidate in &candidates {
         if candidate.join("server").join("server.js").exists() {
-            return Ok(candidate.clone());
+            return Ok(normalize_host_path(candidate.clone()));
         }
     }
 
@@ -152,6 +154,16 @@ impl ManagedSidecar {
             .stdout(Stdio::from(stdout_log))
             .stderr(Stdio::from(stderr_log));
 
+        let bundled_ft_cli = sidecar_root
+            .join("tools")
+            .join("node_modules")
+            .join("fieldtheory")
+            .join("bin")
+            .join("ft.mjs");
+        if bundled_ft_cli.exists() {
+            cmd.env("DOSSIER_FIELDTHEORY_CLI", &bundled_ft_cli);
+        }
+
         if let Some(chrome) = &paths.config.chrome_executable {
             if !chrome.trim().is_empty() {
                 cmd.env("DOSSIER_CHROME_EXECUTABLE", chrome);
@@ -188,7 +200,7 @@ impl ManagedSidecar {
 
             if Instant::now() >= deadline {
                 return Err(format!(
-                    "Timed out waiting for Dossier server on 127.0.0.1:{port}/api/health after {}s (last probe: {last_probe}).",
+                    "Timed out waiting for Almanac server on 127.0.0.1:{port}/api/health after {}s (last probe: {last_probe}).",
                     HEALTH_TIMEOUT.as_secs()
                 ));
             }

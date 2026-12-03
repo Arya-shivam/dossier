@@ -1,27 +1,26 @@
 <p align="center">
-  <img src="src/app/icon.svg" alt="" width="80" height="80">
+  <img src="src/app/icon.svg" alt="Almanac" width="80" height="80">
 </p>
 
-<h1 align="center">Dossier</h1>
+<h1 align="center">Almanac</h1>
 
 <p align="center">
-  Your job search, on your own server: one profile, a tailored resume and cover letter for every job, and every application tracked from draft to offer.
+  Your local-first daily hub &amp; career workspace: morning briefing, useful inbox, GitHub work, learning digest, X bookmarks, cold outreach, and multi-source job search — all in your own PostgreSQL database.
 </p>
 
 <p align="center">
-  <a href="https://github.com/AienTech/dossier/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/AienTech/dossier?label=release"></a>
-  <a href="https://github.com/AienTech/dossier/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/AienTech/dossier/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Arya-shivam/dossier/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Arya-shivam/dossier?label=release"></a>
+  <a href="https://github.com/Arya-shivam/dossier/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Arya-shivam/dossier/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
-  <a href="https://github.com/AienTech/dossier/pkgs/container/dossier"><img alt="Docker image: ghcr.io/aientech/dossier" src="https://img.shields.io/badge/image-ghcr.io%2Faientech%2Fdossier-2496ED?logo=docker&logoColor=white"></a>
   <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs">
-  <img alt="PostgreSQL 18" src="https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white">
+  <img alt="PostgreSQL 16" src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white">
 </p>
 
-Dossier keeps your career history in one profile and turns it into a clean resume. For every job you apply to, it reads the posting, shows how you match, and drafts a tailored resume and cover letter that only use facts from your profile. You refine them in a chat, download them as PDFs and track each application from draft to offer.
+Almanac (built on [AienTech/dossier](https://github.com/AienTech/dossier), source at [Arya-shivam/dossier](https://github.com/Arya-shivam/dossier)) keeps your daily briefing, career history, inbox, outreach, and job search in one local desktop workspace. For every job you apply to, it reads the posting, shows how you match, and drafts a tailored resume and cover letter that only use facts from your profile.
 
-It's for one person on a small server: one password, your data in your own PostgreSQL database, and an AI model of your choice. That can be a local model through Ollama or LM Studio, so your profile and documents stay on your own hardware, or a hosted one (any OpenAI-compatible API, Anthropic or Mistral), which then receives what it writes from. [Privacy](https://github.com/AienTech/dossier/wiki/Privacy) says what goes where.
+It runs locally as a native desktop app (Tauri v2 + embedded PostgreSQL) or on a small server with an AI model of your choice — local through Ollama or LM Studio, or hosted (OpenAI-compatible, Anthropic, Mistral, Codex). [Privacy](https://github.com/Arya-shivam/dossier/blob/main/PRIVACY.md) explains what stays on your machine and what leaves it.
 
-**Get started:** [run it on your computer](#run-it-on-your-computer) in a few minutes, or [self-host it](#self-hosting) on a server. The [installation guide](https://github.com/AienTech/dossier/wiki) covers every way: Docker with or without Compose, Node.js, a plain Ubuntu server, CapRover, Coolify and Dokploy.
+**Repository &amp; Releases:** [github.com/Arya-shivam/dossier](https://github.com/Arya-shivam/dossier) · [Latest releases](https://github.com/Arya-shivam/dossier/releases).
 
 ## Demo
 

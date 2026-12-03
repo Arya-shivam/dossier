@@ -14,7 +14,7 @@ vi.mock("@/components/toast", () => ({ toast: vi.fn() }));
 
 const updates = { daily: true, available: null };
 const ping: UsagePingView = { host: "telemetry.example.com", choice: "on", source: "app", id: "6f1c0e5a-9b1d-4c3e-8f2a-1d2e3f4a5b6c", production: true };
-const release = { version: "0.2.0", url: "https://github.com/AienTech/dossier/releases/tag/v0.2.0" };
+const release = { version: "0.2.0", url: "https://github.com/Arya-shivam/dossier/releases/tag/v0.2.0" };
 const facts = [
   { label: "Version", value: "0.1.0" },
   { label: "Database", value: "PostgreSQL · 9.0 MB" },
@@ -26,9 +26,14 @@ describe("About (E10-9)", () => {
   it("lists the install's facts", () => {
     render(<AboutSection facts={facts} usagePing={ping} updates={updates} />);
     expect(screen.getByRole("heading", { name: "About this install" })).toBeInTheDocument();
-    expect(screen.getByText("Free and open source. No accounts, no subscriptions.")).toBeInTheDocument();
-    expect(screen.getAllByRole("definition").map((value) => value.textContent)).toEqual(["0.1.0", "PostgreSQL · 9.0 MB"]);
+    expect(screen.getByText(/Almanac is free and open source\. No accounts, no subscriptions\./)).toBeInTheDocument();
+    expect(screen.getAllByRole("definition").map((value) => value.textContent)).toEqual([
+      "0.1.0",
+      "PostgreSQL · 9.0 MB",
+      "Arya-shivam/dossier (opens in a new tab)",
+    ]);
     expect(screen.getByText("PostgreSQL · 9.0 MB")).toHaveClass("font-mono");
+    expect(screen.getByRole("link", { name: "Arya-shivam/dossier (opens in a new tab)" })).toHaveAttribute("href", "https://github.com/Arya-shivam/dossier");
     expect(checkUpdates).not.toHaveBeenCalled();
   });
 
@@ -38,7 +43,7 @@ describe("About (E10-9)", () => {
     const toggle = screen.getByRole("switch", { name: "Send the daily usage ping" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
     expect(toggle).toHaveAccessibleDescription(
-      "On. Once on each day Dossier is used, the server sends telemetry.example.com this install's ID (6f1c0e5a-9b1d-4c3e-8f2a-1d2e3f4a5b6c) and the version number. Nothing else.",
+      "On. Once on each day Almanac is used, the server sends telemetry.example.com this install's ID (6f1c0e5a-9b1d-4c3e-8f2a-1d2e3f4a5b6c) and the version number. Nothing else.",
     );
     await user.click(toggle);
     expect(chooseUsagePing).toHaveBeenCalledWith({ send: false });
@@ -74,7 +79,7 @@ describe("About (E10-9)", () => {
     expect(toggle).toHaveAccessibleDescription(/asks GitHub for the latest release, and the sidebar says when a newer one is out/);
     await user.click(toggle);
     expect(updateSettings).toHaveBeenCalledWith({ updateCheck: false });
-    expect(toggle).toHaveAccessibleDescription("Off. Dossier only checks when you press Check for updates.");
+    expect(toggle).toHaveAccessibleDescription("Off. Almanac only checks when you press Check for updates.");
   });
 
   it("switches back when the change isn't saved", async () => {
@@ -89,7 +94,7 @@ describe("About (E10-9)", () => {
   it("shows a newer version a check already found, with how to update", () => {
     render(<AboutSection facts={facts} usagePing={ping} updates={{ daily: true, available: release }} />);
     expect(screen.getByRole("status")).toHaveTextContent("Version 0.2.0 is available.");
-    expect(screen.getByRole("link", { name: "How to update (opens in a new tab)" })).toHaveAttribute("href", "https://github.com/AienTech/dossier/wiki/Upgrading");
+    expect(screen.getByRole("link", { name: "How to update (opens in a new tab)" })).toHaveAttribute("href", "https://github.com/Arya-shivam/dossier/releases");
     expect(checkUpdates).not.toHaveBeenCalled();
   });
 

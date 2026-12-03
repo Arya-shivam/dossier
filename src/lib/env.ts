@@ -9,7 +9,7 @@ import { applyDesktopEnvDefaults } from "@/lib/desktop-bootstrap";
 
 const SECRET_MIN_LENGTH = 32;
 const GENERATE_SECRET = "for example the output of `openssl rand -base64 32`";
-const HASH_PASSWORD = "Make one with `docker run --rm -it ghcr.io/aientech/dossier hash-password`";
+const HASH_PASSWORD = "Make one with `docker run --rm -it ghcr.io/arya-shivam/dossier hash-password`";
 
 export const AI_PROVIDERS = ["local", "openai", "anthropic", "mistral", "lmstudio", "codex"] as const;
 export const JOB_SOURCE_NAMES = ["jsearch", "adzuna", "arbeitsagentur", "off"] as const;
@@ -146,9 +146,11 @@ const schema = z.object({
   DOSSIER_JEV_API_KEY: optional(z.string().trim()),
   TYPESAFE_API_KEY: optional(z.string().trim()),
   DOSSIER_JEV_MODEL: optional(z.string().trim()),
-  // Optional overrides for local Chrome History SQLite DB and Field Theory bookmarks JSONL.
+  // Optional overrides for local Chrome History SQLite DB, Field Theory bookmarks JSONL,
+  // and bundled Field Theory CLI script (passed by Dossier Desktop sidecar).
   DOSSIER_CHROME_HISTORY_PATH: optional(z.string().trim()),
   DOSSIER_FIELDTHEORY_PATH: optional(z.string().trim()),
+  DOSSIER_FIELDTHEORY_CLI: optional(z.string().trim()),
   // The address Dossier is reached at, e.g. https://dossier.example.com, for
   // Google's redirect. Defaults to the address of the request that connects.
   DOSSIER_PUBLIC_URL: optional(

@@ -23,7 +23,7 @@ export default async function AuthorizePage({ searchParams }: PageProps<"/oauth/
       <div className="flex w-full max-w-[460px] flex-col gap-6">
         <div className="flex items-center gap-3">
           <BrandMark className="size-10" />
-          <h1 className="font-serif text-[26px] font-medium tracking-[-0.01em]">Connect to Dossier</h1>
+          <h1 className="font-serif text-[26px] font-medium tracking-[-0.01em]">Connect to Almanac</h1>
         </div>
         {"error" in checked ? (
           <p role="alert" className="rounded-control bg-danger-surface px-3 py-2 text-sm text-error">
@@ -33,7 +33,7 @@ export default async function AuthorizePage({ searchParams }: PageProps<"/oauth/
           <>
             <div className="flex flex-col gap-3 text-sm leading-[1.6] text-pretty">
               <p>
-                <strong>{checked.clientName}</strong> wants access to your Dossier. Once you allow it, this client can:
+                <strong>{checked.clientName}</strong> wants access to your Almanac. Once you allow it, this client can:
               </p>
               <ul className="list-disc pl-5 text-muted">
                 <li>search jobs, import X opportunities and score postings against your profile</li>

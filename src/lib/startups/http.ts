@@ -4,16 +4,17 @@ import { lookup as dnsLookup } from "node:dns";
 
 import { env } from "@/lib/env";
 import { fetchHtml, type FetchedPage } from "@/lib/posting-fetch";
+import { PRIVACY_GUIDE_URL } from "@/lib/releases";
 import { appVersion } from "@/lib/version";
 
 // Requests for Startups (#222). Everything goes out under one user agent that
 // says what it is and links to the page explaining it, so a site can tell
-// Dossier apart and opt out in robots.txt ("User-agent: Dossier"). In the
+// Almanac apart and opt out in robots.txt ("User-agent: Almanac"). In the
 // end-to-end tests every request goes to the fake server instead
 // (DOSSIER_JOBS_TEST_BASE_URL/startups/<host>/<path>).
 
-export const STARTUPS_INFO_URL = "https://github.com/AienTech/dossier/blob/main/PRIVACY.md#startups";
-export const STARTUPS_USER_AGENT = `Mozilla/5.0 (compatible; Dossier/${appVersion}; +${STARTUPS_INFO_URL})`;
+export const STARTUPS_INFO_URL = `${PRIVACY_GUIDE_URL}#startups`;
+export const STARTUPS_USER_AGENT = `Mozilla/5.0 (compatible; Almanac/${appVersion}; +${STARTUPS_INFO_URL})`;
 /** The product token robots.txt rules name. */
 export const ROBOTS_TOKEN = "dossier";
 

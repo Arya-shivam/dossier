@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Starting Dossier</title>
+    <title>Starting Almanac</title>
     <style>
       :root {
         color-scheme: light dark;
@@ -56,9 +56,10 @@
         color: var(--bg);
         display: grid;
         place-items: center;
+        font-family: Georgia, "Times New Roman", serif;
         font-weight: 700;
-        font-size: 20px;
-        letter-spacing: -0.03em;
+        font-size: 22px;
+        letter-spacing: -0.02em;
       }
       h1 {
         margin: 0 0 6px;
@@ -111,8 +112,8 @@
   </head>
   <body>
     <main class="shell">
-      <div class="mark">D</div>
-      <h1>Dossier</h1>
+      <div class="mark">A</div>
+      <h1>Almanac</h1>
       <p id="status">Starting local database and workspace…</p>
       <div class="bar" id="bar"><span></span></div>
       <div class="error" id="error"></div>
@@ -128,7 +129,7 @@
         const err = document.getElementById("error");
         const status = document.getElementById("status");
         if (bar) bar.style.display = "none";
-        if (status) status.textContent = "Dossier could not start";
+        if (status) status.textContent = "Almanac could not start";
         if (err) {
           err.style.display = "block";
           err.textContent = msg;

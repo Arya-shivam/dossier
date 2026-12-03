@@ -383,9 +383,11 @@ Triggered on `push` of git tags matching `v*` (or manual `workflow_dispatch`):
 
 | Runner | Target Triple | Output Artifacts |
 | --- | --- | --- |
-| `windows-latest` | `x86_64-pc-windows-msvc` | `Dossier_<ver>_x64-setup.exe` (NSIS), `Dossier_<ver>_x64_en-US.msi` |
-| `macos-latest` | `aarch64-apple-darwin` | `Dossier_<ver>_aarch64.dmg` |
-| `macos-13` | `x86_64-apple-darwin` | `Dossier_<ver>_x64.dmg` |
+| `windows-latest` | `x86_64-pc-windows-msvc` | `Almanac_<ver>_x64-setup.exe` (NSIS), `Almanac_<ver>_x64_en-US.msi` |
+| `macos-latest` | `aarch64-apple-darwin` | `Almanac_<ver>_aarch64.dmg` |
+| `macos-13` | `x86_64-apple-darwin` | `Almanac_<ver>_x64.dmg` |
+
+> **Branding vs. Storage Compatibility (ADR-016):** User-facing window titles, tray menus, splash screen, product name (`productName: "Almanac"`), icons (editorial serif `"A"`), and repository/release redirects (`https://github.com/Arya-shivam/dossier`) use **Almanac**, while internal bundle/storage identifiers (`identifier: "me.aien.dossier"`, `%APPDATA%\me.aien.dossier`, `DOSSIER_*` env vars, database name `dossier`, and HKDF crypto contexts) are intentionally preserved so existing desktop installs keep their PostgreSQL database, encrypted keys, OAuth tokens, and uploaded Base Resume PDF without migration.
 
 Each job:
 1. Checks out repo, sets up Node 24 + Rust stable + Yarn (via Corepack).
