@@ -24,15 +24,18 @@ const providerPostSchema = z.object({
   createdUtc: z.number().int().nonnegative().max(253402300799).nullable().optional(),
 }).refine((post) => canonicalXSourceUrl(post.url, post.id) !== null);
 
+/** Upper bound for one cursorless X search page now that AnyAPI /twitter.search no longer accepts a `limit` parameter. */
+export const MONID_X_MAX_PAGE_ITEMS = 50;
+
 const providerOutputSchema = z.object({
   found: z.boolean(),
-  data: z.object({ items: z.array(providerPostSchema).max(MONID_RESULTS_PER_SOURCE) }).nullable().optional(),
+  data: z.object({ items: z.array(providerPostSchema).max(MONID_X_MAX_PAGE_ITEMS) }).nullable().optional(),
   error: z.unknown().optional(),
   success: z.boolean().optional(),
 }).refine((output) => output.error == null && output.success !== false)
   .refine((output) => output.found ? output.data !== null && output.data !== undefined : !output.data?.items.length);
 
-/** Reject malformed/over-limit pages rather than quietly discarding evidence or fetching a cursor. */
+/** Reject malformed/over-limit pages rather than fetching a cursor; cap a valid single page to MONID_RESULTS_PER_SOURCE. */
 export function normalizeMonidPosts(value: unknown): MonidXPost[] {
   const parsed = providerOutputSchema.safeParse(value);
   if (!parsed.success) throw new Error("Monid returned an invalid or over-limit X response. No results were saved.");
@@ -48,7 +51,7 @@ export function normalizeMonidPosts(value: unknown): MonidXPost[] {
       author: username && /^[a-zA-Z0-9_]{1,15}$/.test(username) ? `@${username}` : post.authorName?.trim() || "Unknown author",
       ...(post.createdUtc != null ? { postedAt: new Date(post.createdUtc * 1000).toISOString() } : {}),
     }];
-  });
+  }).slice(0, MONID_RESULTS_PER_SOURCE);
 }
 
 const roleNoun = /\b(?:engineer|developer|designer|researcher|scientist|manager|analyst|architect|recruiter|writer|intern|specialist|consultant|accountant|marketer|sales|support|operations)\b/i;

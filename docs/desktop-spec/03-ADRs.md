@@ -354,3 +354,24 @@ Open OAuth flows (both **Google** and **GitHub**) in the **system browser** retu
 ### Trade-offs & Revisit Trigger
 - **Trade-off:** Showing an explicit **Save key** button alongside blur/Enter auto-save in `KeyField` slightly expands the input row while typing, in exchange for unambiguous confirmation for desktop users who expect a clickable Save button.
 - **Revisit if:** Monid introduces OAuth or workspace-scoped tokens requiring expiry/refresh metadata alongside the key.
+
+---
+
+## ADR-015: Align Monid X Search (`anyapi /twitter.search`) to Cursorless `lynx` Single-Page Contract
+
+- **Status:** Accepted
+- **Context:** Live `monid_inspect` verification showed that AnyAPI migrated `/twitter.search` from multi-page `limit` + `requireSinglePage` (`PER_RESULT`) to flat `PER_CALL` cursor pagination accepting only `query`, `route`, `queryType`, and `cursor`. Because `plansFor()` still sent `limit` and `requireSinglePage` (and hardcoded the lower-uptime, loosely-matching `badger` route at `$0.0021/call`), Dossier's strict pre-flight input check in `quotedPrice()` rejected X on every quote. Additionally, without a `limit` input parameter, a valid single page from AnyAPI can contain ~20 tweets, which exceeded `providerOutputSchema`'s strict `.max(10)` cap in `monid-x-posts.ts`.
+
+### Decisions & Rationale
+
+1. **Drop Removed Pagination Parameters & Switch X Route to `lynx`**
+   - **Decision:** Update the `x` plan in `plansFor()` (`src/lib/monid-jobs.ts`) to send `{ query, route: "lynx", queryType: "Latest" }` (omitting `cursor`, `limit`, and `requireSinglePage`) and tighten `runPlan()` to enforce `billedUnits <= 1` for X.
+   - **Why:** Matches AnyAPI's live schema so `quotedPrice()` verifies cleanly, guarantees single-page billing at flat `PER_CALL` cost (`$0.00048/call` vs `$0.0021/call` on `badger`), raises route uptime (`97.2%` vs `76.1%`), and avoids `badger`'s partial-keyword noise.
+
+2. **Bound Valid Single-Page X Responses to `MONID_RESULTS_PER_SOURCE` After Validation**
+   - **Decision:** Raise `providerOutputSchema`'s page-size ceiling in `src/lib/monid-x-posts.ts` to `MONID_X_MAX_PAGE_ITEMS = 50` (still rejecting wildly over-limit payloads and malformed/off-source records) and `.slice(0, MONID_RESULTS_PER_SOURCE)` (`10`) after deduplicating by tweet ID.
+   - **Why:** Prevents valid ~20-tweet cursorless pages from failing normalization while preserving Dossier's 10-result-per-channel UI and review budget.
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** Slicing a ~20-tweet page to 10 items discards the older half of the already-paid page in exchange for consistent per-channel review volume across all 8 sources.
+- **Revisit if:** Users want to inspect all ~20 posts returned in the single X page (or explicitly request a second page via `cursor`).

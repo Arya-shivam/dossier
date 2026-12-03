@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { monidTargets, normalizeMonidPosts, suggestMonidRoles, type MonidXPost } from "./monid-x-posts";
+import { MONID_X_MAX_PAGE_ITEMS, monidTargets, normalizeMonidPosts, suggestMonidRoles, type MonidXPost } from "./monid-x-posts";
 
 const post: MonidXPost = { postId: "123456789", sourceUrl: "https://x.com/i/web/status/123456789", author: "@team", text: "We're hiring:\nBackend Engineer\nProduct Designer" };
 const item = { id: post.postId, url: "https://twitter.com/team/status/123456789?s=20", text: "  Original text\nApply: https://example.com/apply  ", authorUsername: "team", authorName: "Team", createdUtc: 1793510139 };
@@ -8,15 +8,17 @@ const output = (items: unknown[]) => ({ found: true, data: { items, nextCursor: 
 
 describe("Monid X source normalization", () => {
 
-  it("does not rewrite the snapshot and canonicalizes only evidence URLs", () => {
+  it("does not rewrite the snapshot, canonicalizes only evidence URLs, and caps a valid single page to 10 posts", () => {
     expect(normalizeMonidPosts(output([item, item]))).toEqual([{ postId: post.postId, sourceUrl: post.sourceUrl, text: item.text, author: "@team", postedAt: new Date(item.createdUtc * 1000).toISOString() }]);
     expect(normalizeMonidPosts(output([{ ...item, authorUsername: null, authorName: null, createdUtc: null }]))[0]).toMatchObject({ author: "Unknown author" });
+    const twentyDistinct = Array.from({ length: 20 }, (_, i) => ({ ...item, id: String(123456789 + i), url: `https://x.com/team/status/${123456789 + i}` }));
+    expect(normalizeMonidPosts(output(twentyDistinct))).toHaveLength(10);
   });
 
   it("rejects invalid identity, over-limit pages and provider error bodies rather than saving partial results", () => {
     expect(() => normalizeMonidPosts(output([{ ...item, id: 123456789 }]))).toThrow("invalid");
     expect(() => normalizeMonidPosts(output([{ ...item, url: "https://x.com/team/status/555" }]))).toThrow("invalid");
-    expect(() => normalizeMonidPosts(output(Array.from({ length: 11 }, () => item)))).toThrow("over-limit");
+    expect(() => normalizeMonidPosts(output(Array.from({ length: MONID_X_MAX_PAGE_ITEMS + 1 }, () => item)))).toThrow("over-limit");
     expect(() => normalizeMonidPosts({ ...output([item]), error: "upstream failure" })).toThrow("invalid");
     expect(() => normalizeMonidPosts({ found: true })).toThrow("invalid");
     expect(normalizeMonidPosts({ found: false, data: { items: [] } })).toEqual([]);

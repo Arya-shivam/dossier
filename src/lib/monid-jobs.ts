@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { ActionError } from "@/lib/action";
 import type { DiscoverySource } from "@/lib/discovery";
-import { env } from "@/lib/env";
+import { loadJobSearchConfig } from "@/lib/job-search/config";
 import { MONID_MAX_BATCH_QUOTE_USD, MONID_RESULTS_PER_SOURCE, monidJobsInputSchema, type MonidJobSearchInput, type MonidJobsQuote, type MonidJobsSearch } from "@/lib/monid-job-search";
 import { normalizeMonidJobResults } from "@/lib/monid-job-results";
 
@@ -41,7 +41,9 @@ function plansFor(input: MonidJobSearchInput): Plan[] {
   const location = input.location || countryName;
   const query = [input.query, input.location].filter(Boolean).join(" ");
   return input.sources.map((source): Plan => {
-    if (source === "x") return { source, provider: "anyapi", endpoint: "/twitter.search", body: { query: `(${input.query}) (hiring OR \"we're hiring\" OR \"apply\") ${input.location ? JSON.stringify(input.location) : ""} -filter:replies -filter:retweets`, route: "badger", limit: MONID_RESULTS_PER_SOURCE, requireSinglePage: true, queryType: "Latest" } };
+    // AnyAPI /twitter.search uses single-page cursor pagination (omitting cursor = 1 page at flat PER_CALL cost);
+    // route "lynx" is Monid's current default ($0.00048/call, 97.2% uptime, accurate multi-word matching).
+    if (source === "x") return { source, provider: "anyapi", endpoint: "/twitter.search", body: { query: `(${input.query}) (hiring OR \"we're hiring\" OR \"apply\") ${input.location ? JSON.stringify(input.location) : ""} -filter:replies -filter:retweets`, route: "lynx", queryType: "Latest" } };
     if (source === "linkedin") return { source, provider: "apify", endpoint: "/harvestapi/linkedin-job-search", body: { jobTitles: [input.query], locations: [location], maxItems: MONID_RESULTS_PER_SOURCE, sortBy: "date" } };
     if (source === "indeed") return { source, provider: "anyapi", endpoint: "/indeed.jobs", body: { query: input.query, location, country: country === "gb" ? "uk" : country, route: "octopus", limit: MONID_RESULTS_PER_SOURCE } };
     const domains = source === "job-portal" ? PORTAL_DOMAINS : source === "careers" ? undefined : ATS_DOMAINS[source];
@@ -77,8 +79,15 @@ function quotedPrice(value: unknown, plan: Plan): number {
 }
 
 async function withMonid<T>(work: (client: Client, signal: AbortSignal) => Promise<T>): Promise<T> {
-  const key = env.MONID_API_KEY?.trim();
-  if (!key) throw new ActionError("Set MONID_API_KEY on the server before searching.");
+  const { monid } = await loadJobSearchConfig();
+  const key = monid.key?.trim();
+  if (!key) {
+    throw new ActionError(
+      monid.keyState === "unreadable"
+        ? "Your saved Monid API key can't be read. Enter it again in Settings → Job search."
+        : "Add your Monid API key in Settings → Job search before searching.",
+    );
+  }
   const client = new Client({ name: "dossier-job-search", version: "1.0.0" });
   const signal = AbortSignal.timeout(180_000);
   try {
@@ -86,7 +95,7 @@ async function withMonid<T>(work: (client: Client, signal: AbortSignal) => Promi
     return await work(client, signal);
   } catch (error) {
     if (error instanceof ActionError) throw error;
-    throw new ActionError("Monid could not be reached. Check the server API key and workspace access. No paid request is retried automatically.");
+    throw new ActionError("Monid could not be reached. Check your Monid API key and workspace access. No paid request is retried automatically.");
   } finally {
     await client.close().catch(() => undefined);
   }
@@ -101,6 +110,15 @@ async function call(client: Client, signal: AbortSignal, name: string, args: Rec
   throw new Error("Monid returned an unreadable response.");
 }
 
+function inspectionFailureMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (message === "Endpoint inputs changed.") return "Endpoint inputs changed on Monid. Skipped; no paid search started.";
+  if (message === "Route quote is ambiguous.") return "Configured route is unavailable on Monid. Skipped; no paid search started.";
+  if (message === "Endpoint identity changed.") return "Endpoint identity changed on Monid. Skipped; no paid search started.";
+  if (message === "Monid rejected this operation.") return "Monid rejected inspection for this channel. Skipped; no paid search started.";
+  return "The current endpoint schema or price could not be verified. Skipped; no paid search started.";
+}
+
 async function inspectPlans(client: Client, signal: AbortSignal, plans: Plan[]): Promise<MonidJobsQuote> {
   const inspections = new Map<string, Promise<unknown>>();
   const runs = await Promise.all(plans.map(async (plan) => {
@@ -110,12 +128,14 @@ async function inspectPlans(client: Client, signal: AbortSignal, plans: Plan[]):
       if (!inspection) { inspection = call(client, signal, "monid_inspect", { provider: plan.provider, endpoint: plan.endpoint }); inspections.set(key, inspection); }
       const quotedCostUsd = quotedPrice(await inspection, plan);
       return { source: plan.source, quotedCostUsd };
-    } catch {
-      return { source: plan.source, quotedCostUsd: null, error: "The current endpoint schema or price could not be verified. No paid search started." };
+    } catch (error) {
+      return { source: plan.source, quotedCostUsd: null, error: inspectionFailureMessage(error) };
     }
   }));
-  const quotedCostUsd = Number(runs.reduce((sum, run) => sum + (run.quotedCostUsd ?? 0), 0).toFixed(8));
-  return { runs, quotedCostUsd, ready: runs.every((run) => run.quotedCostUsd !== null) && quotedCostUsd <= MONID_MAX_BATCH_QUOTE_USD };
+  const availableRuns = runs.filter((run) => run.quotedCostUsd !== null);
+  const quotedCostUsd = Number(availableRuns.reduce((sum, run) => sum + (run.quotedCostUsd ?? 0), 0).toFixed(8));
+  // One unavailable channel (e.g. X schema/route drift) skips itself instead of blocking healthy channels.
+  return { runs, quotedCostUsd, ready: availableRuns.length > 0 && quotedCostUsd <= MONID_MAX_BATCH_QUOTE_USD };
 }
 
 export async function quoteMonidJobs(raw: MonidJobSearchInput): Promise<MonidJobsQuote> {
@@ -125,7 +145,7 @@ export async function quoteMonidJobs(raw: MonidJobSearchInput): Promise<MonidJob
 
 export async function testMonidJobsConnection(): Promise<void> {
   const quote = await quoteMonidJobs({ query: "software engineer", sources: ["x", "linkedin", "indeed", "careers", "greenhouse", "lever", "ashby", "job-portal"] });
-  if (!quote.ready) throw new ActionError("One or more Monid search endpoints or their current prices could not be verified. Open Find Jobs to inspect per-channel quotes.");
+  if (!quote.ready) throw new ActionError("No Monid search endpoints could be verified within the $0.05 batch limit. Open Find Jobs to inspect per-channel quotes.");
 }
 
 async function runPlan(client: Client, signal: AbortSignal, plan: Plan, quotedCostUsd: number): Promise<{ posts: MonidJobsSearch["posts"]; run: MonidJobsSearch["runs"][number] }> {
@@ -147,7 +167,8 @@ async function runPlan(client: Client, signal: AbortSignal, plan: Plan, quotedCo
           throw new ActionError("Completed run omitted its provider status, evidence or actual charge.");
         }
         if (costUsd > quotedCostUsd + 0.00000001) throw new ActionError(`Actual charge $${costUsd} exceeded this channel's quote. Results were not accepted.`);
-        if ((plan.source === "x" || plan.source === "linkedin" || plan.source === "indeed") && (run.billedUnits ?? 0) > MONID_RESULTS_PER_SOURCE) throw new ActionError("Provider exceeded the requested result bound.");
+        if (plan.source === "x" && (run.billedUnits ?? 0) > 1) throw new ActionError("Provider exceeded the single-page request bound.");
+        if ((plan.source === "linkedin" || plan.source === "indeed") && (run.billedUnits ?? 0) > MONID_RESULTS_PER_SOURCE) throw new ActionError("Provider exceeded the requested result bound.");
         let posts: MonidJobsSearch["posts"];
         try { posts = normalizeMonidJobResults(plan.source, run.output, plan.domains); }
         catch { throw new ActionError("The provider returned invalid or off-source evidence; results were rejected."); }
@@ -172,7 +193,16 @@ export async function searchMonidJobs(raw: MonidJobSearchInput & { approvedQuote
     const plans = plansFor(input);
     const quote = await inspectPlans(client, signal, plans);
     if (!quote.ready || quote.quotedCostUsd > approved + 0.00000001) throw new ActionError("The current quote is unavailable, exceeds your approval, or exceeds $0.05. No paid run started; get a fresh quote.");
-    const results = await Promise.all(plans.map((plan, index) => runPlan(client, signal, plan, quote.runs[index].quotedCostUsd!)));
+    const results = await Promise.all(plans.map((plan, index) => {
+      const quoted = quote.runs[index];
+      if (quoted.quotedCostUsd === null) {
+        return Promise.resolve({
+          posts: [] as MonidJobsSearch["posts"],
+          run: { source: plan.source, costUsd: 0, quotedCostUsd: 0, error: quoted.error ?? "Skipped because the current schema or price could not be verified." },
+        });
+      }
+      return runPlan(client, signal, plan, quoted.quotedCostUsd);
+    }));
     const runs = results.map((result) => result.run);
     const seen = new Set<string>();
     const posts = results.flatMap((result) => result.posts).filter((post) => {
