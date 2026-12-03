@@ -67,6 +67,7 @@ Read the specification in order from architectural overview to concrete module d
      - **ADR-010:** Non-Destructive UI Decluttering & Direct In-App Cold Email Sender for X Hiring Leads
      - **ADR-011:** Default-All Gmail Sync with Self-Healing Backfill & Direct Base Resume PDF Import
      - **ADR-012:** Unified Sync Date/Range Selection & Categorized, Filterable Inbox UX
+     - **ADR-013:** In-App Encrypted Monid API Key Storage (Replacing Env-Only Setup)
 
 ---
 

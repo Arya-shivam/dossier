@@ -6,7 +6,7 @@ export type JobKeyState = "none" | "set" | "unreadable" | "env";
 /** What the Job search section starts from (E14-4). */
 export type JobSearchSettingsView = {
   source: JobSource | "MONID" | "OFF";
-  monid: { keyState: "env" | "none" };
+  monid: { keyState: JobKeyState };
   jsearch: { host: JSearchHost; keyState: JobKeyState };
   adzuna: { appId: string; keyState: JobKeyState };
   /** Whether this server offers the Bundesagentur für Arbeit, and when its note was accepted (#223). */
@@ -14,6 +14,9 @@ export type JobSearchSettingsView = {
 };
 
 export const JOB_KEY_UNREADABLE = "Your saved key can't be read. Please enter it again.";
+
+/** Where to get a Monid API key. */
+export const MONID_KEY_URL = "https://monid.ai";
 
 /** Where to get a JSearch key, by where it's from. */
 export const JSEARCH_KEY_URLS: Record<JSearchHost, string> = {

@@ -135,4 +135,34 @@ describe("JobSearchSection", () => {
     await userEvent.click(screen.getByRole("button", { name: "Test connection" }));
     expect(await screen.findByText("Something went wrong on the server. Please try again.")).toBeInTheDocument();
   });
+
+  it("saves and removes a Monid API key directly in Settings and unlocks Test connection", async () => {
+    vi.mocked(saveJobSourceKey).mockResolvedValueOnce({
+      ok: true,
+      data: withSource({ source: "MONID", monid: { keyState: "set" } }),
+    });
+    render(<JobSearchSection initial={withSource({ source: "MONID", monid: { keyState: "none" } })} />);
+    expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("API key"), "monid_live_123");
+    await userEvent.click(screen.getByRole("button", { name: "Save key" }));
+
+    expect(saveJobSourceKey).toHaveBeenCalledWith({
+      source: "MONID",
+      change: { action: "set", value: "monid_live_123" },
+    });
+    await waitFor(() => expect(screen.getByLabelText("API key")).toHaveValue(""));
+    expect(screen.getByLabelText("API key")).toHaveAttribute("placeholder", "Saved · type a new key to replace it");
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeInTheDocument();
+
+    vi.mocked(saveJobSourceKey).mockResolvedValueOnce({
+      ok: true,
+      data: withSource({ source: "MONID", monid: { keyState: "none" } }),
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Remove saved key" }));
+    expect(saveJobSourceKey).toHaveBeenLastCalledWith({
+      source: "MONID",
+      change: { action: "clear" },
+    });
+  });
 });

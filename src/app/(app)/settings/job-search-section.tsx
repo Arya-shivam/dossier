@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { JOB_SOURCES, type JSearchHost } from "@/lib/job-search/search";
-import { JOB_KEY_UNREADABLE, JSEARCH_KEY_URLS, SOURCE_INFO, type JobKeyState, type JobSearchSettingsView } from "@/lib/job-search/sources";
+import { JOB_KEY_UNREADABLE, JSEARCH_KEY_URLS, MONID_KEY_URL, SOURCE_INFO, type JobKeyState, type JobSearchSettingsView } from "@/lib/job-search/sources";
 import { cn } from "@/lib/cn";
 
 import { saveJobSearchDetails, saveJobSource, saveJobSourceKey, testJobSource } from "./actions";
@@ -63,7 +63,10 @@ export function JobSearchSection({ initial }: { initial: JobSearchSettingsView }
   const acceptArbeitsagentur = async () => apply(toastResult(await track(saveJobSource({ source: "ARBEITSAGENTUR", accepted: true }))));
   const choices = view.arbeitsagentur.offered ? CHOICES : CHOICES.filter((entry) => entry.value !== "ARBEITSAGENTUR");
   // The BA can't be tested, or searched, before its note is accepted.
-  const testable = source === "MONID" ? view.monid.keyState === "env" : source !== "ARBEITSAGENTUR" || Boolean(view.arbeitsagentur.acceptedAt);
+  const testable =
+    source === "MONID"
+      ? view.monid.keyState === "set" || view.monid.keyState === "env"
+      : source !== "ARBEITSAGENTUR" || Boolean(view.arbeitsagentur.acceptedAt);
 
   const chooseHost = async (host: JSearchHost) => {
     setView((current) => ({ ...current, jsearch: { ...current.jsearch, host } }));
@@ -77,7 +80,7 @@ export function JobSearchSection({ initial }: { initial: JobSearchSettingsView }
     apply(toastResult(await track(saveJobSearchDetails({ adzunaAppId: appId }))));
   };
 
-  const saveKey = async (keySource: "JSEARCH" | "ADZUNA", change: { action: "set"; value: string } | { action: "clear" }) => {
+  const saveKey = async (keySource: "MONID" | "JSEARCH" | "ADZUNA", change: { action: "set"; value: string } | { action: "clear" }) => {
     changed();
     return apply(toastResult(await track(saveJobSourceKey({ source: keySource, change }))));
   };
@@ -112,7 +115,7 @@ export function JobSearchSection({ initial }: { initial: JobSearchSettingsView }
             className="group flex flex-col gap-1.5 rounded-card border border-line-card bg-card p-[18px] text-left hover:border-line-strong data-[state=checked]:border-primary data-[state=checked]:shadow-[0_0_0_1px_var(--color-primary)]"
           >
             <span className="flex items-center justify-between gap-2">
-              <span className="text-[15px] font-medium">{entry.name}</span>
+              <span className="text-field font-medium">{entry.name}</span>
               <span
                 aria-hidden
                 className="grid size-4 place-items-center rounded-full border-[1.5px] border-line-strong group-data-[state=checked]:border-primary"
@@ -136,10 +139,18 @@ export function JobSearchSection({ initial }: { initial: JobSearchSettingsView }
 
           <Card className="flex flex-col gap-5">
             {source === "MONID" && (
-              <div className="flex flex-col gap-2 text-sm">
-                <p>{view.monid.keyState === "env" ? "API key configured through MONID_API_KEY on your server." : "Set MONID_API_KEY in your server's .env file and restart Dossier."}</p>
-                <p className="text-muted">Choose search channels in Find Jobs, check their current prices for free, then approve a bounded search. Up to 10 results per channel; the quoted batch must be at most $0.05. Actual charges and a daily planning estimate are shown. No AI provider key is needed.</p>
-                <p className="text-muted">Test connection checks access without running a paid search. The scheduled job agent still requires JSearch or Adzuna.</p>
+              <div className="flex flex-col gap-4">
+                <KeyField
+                  label="API key"
+                  keyState={view.monid.keyState}
+                  envName="MONID_API_KEY"
+                  getKey={{ href: MONID_KEY_URL, text: "monid.ai" }}
+                  onSave={(change) => saveKey("MONID", change)}
+                />
+                <div className="flex flex-col gap-1.5 text-sm">
+                  <p className="text-muted">Choose search channels in Find Jobs, check their current prices for free, then approve a bounded search. Up to 10 results per channel; the quoted batch must be at most $0.05. Actual charges and a daily planning estimate are shown. No AI provider key is needed.</p>
+                  <p className="text-muted">Test connection checks access without running a paid search. Your key is stored encrypted locally in Almanac (or falls back to MONID_API_KEY if set in the environment).</p>
+                </div>
               </div>
             )}
             {source === "JSEARCH" && (
@@ -161,7 +172,7 @@ export function JobSearchSection({ initial }: { initial: JobSearchSettingsView }
                   value={appId}
                   spellCheck={false}
                   autoComplete="off"
-                  inputClassName="font-mono text-[13.5px]"
+                  inputClassName="font-mono text-control"
                   onChange={(event) => setAppId(event.target.value)}
                   onBlur={() => void saveAppId()}
                 />
@@ -217,7 +228,7 @@ function HostChoice({ host, onChange }: { host: JSearchHost; onChange: (host: JS
   );
 }
 
-/** A write-only key: saved when you leave the field or press Enter, then only "Saved" shows. */
+/** A write-only key: saved when you click Save key, leave the field or press Enter, then only "Saved" shows. */
 function KeyField({
   label,
   keyState,
@@ -232,41 +243,64 @@ function KeyField({
   onSave: (change: { action: "set"; value: string } | { action: "clear" }) => Promise<boolean>;
 }) {
   const [value, setValue] = useState("");
+  const [saving, setSaving] = useState(false);
   const save = async () => {
-    if (!value.trim()) return;
-    if (await onSave({ action: "set", value })) setValue("");
+    const trimmed = value.trim();
+    if (!trimmed || saving) return;
+    setSaving(true);
+    try {
+      if (await onSave({ action: "set", value })) setValue("");
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <div className="flex flex-col gap-2.5">
-      <Input
-        label={label}
-        type="password"
-        autoComplete="off"
-        value={value}
-        placeholder={
-          keyState === "set" ? "Saved · type a new key to replace it" : keyState === "env" ? `Using ${envName} · type one to save it here` : "Stored encrypted on your server"
-        }
-        error={keyState === "unreadable" ? JOB_KEY_UNREADABLE : undefined}
-        hint={
-          keyState === "none" ? (
-            <>
-              Get one from{" "}
-              <a href={getKey.href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink">
-                {getKey.text}
-              </a>
-              .
-            </>
-          ) : undefined
-        }
-        onChange={(event) => setValue(event.target.value)}
-        onBlur={() => void save()}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && value.trim()) {
-            event.preventDefault();
-            void save();
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <Input
+          label={label}
+          type="password"
+          autoComplete="off"
+          value={value}
+          className="flex-1"
+          placeholder={
+            keyState === "set" ? "Saved · type a new key to replace it" : keyState === "env" ? `Using ${envName} · type one to save it here` : "Stored encrypted on your server"
           }
-        }}
-      />
+          error={keyState === "unreadable" ? JOB_KEY_UNREADABLE : undefined}
+          hint={
+            keyState === "none" ? (
+              <>
+                Get one from{" "}
+                <a href={getKey.href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink">
+                  {getKey.text}
+                </a>
+                .
+              </>
+            ) : undefined
+          }
+          onChange={(event) => setValue(event.target.value)}
+          onBlur={() => void save()}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && value.trim()) {
+              event.preventDefault();
+              void save();
+            }
+          }}
+        />
+        {value.trim() && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={saving}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => void save()}
+            className="self-start sm:mb-0.5"
+          >
+            {saving ? "Saving…" : "Save key"}
+          </Button>
+        )}
+      </div>
       {(keyState === "set" || keyState === "unreadable") && (
         <Button variant="text" size="sm" className="self-start" onClick={() => void onSave({ action: "clear" })}>
           Remove saved key

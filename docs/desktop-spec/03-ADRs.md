@@ -333,3 +333,24 @@ Open OAuth flows (both **Google** and **GitHub**) in the **system browser** retu
 ### Trade-offs & Revisit Trigger
 - **Trade-off:** Explicit manual Gmail range syncs cap fetched message IDs at `120` per pass (and clamp max lookback to `90` days) to stay safely inside Gmail's per-user quota and avoid long blocking server actions; custom historical ranges also leave the live `historyId` cursor unchanged when an upper bound (`toDate`) is set so background polling continues uninterrupted.
 - **Revisit if:** Users want persisted per-page default sync ranges across reloads (e.g., saving preferred lookback in `localStorage` or `Setting`) or bulk multi-select actions (`Mark all read` / `Dismiss selected`) in `/inbox`.
+
+---
+
+## ADR-013: In-App Encrypted Monid API Key Storage (Replacing Env-Only Setup)
+
+- **Status:** Accepted
+- **Context:** Unlike JSearch, Adzuna, Jev, and AI provider keys — which users paste directly inside Settings and Dossier encrypts in PostgreSQL — Monid job search previously required editing `MONID_API_KEY` in a `.env` file and restarting the server. In **Dossier Desktop** (where users launch a bundled `.exe`/`.dmg` with no `.env` file in sight), env-only configuration creates major setup friction and breaks the zero-CLI desktop experience.
+
+### Decisions & Rationale
+
+1. **Store `monidKeyEnc` Encrypted in `Setting` Using Purpose-Scoped `JOB_SOURCE_KEY` (with `MONID_API_KEY` Env Fallback)**
+   - **Decision:** Add `monidKeyEnc` to `settingsSchema` (`src/lib/settings.ts`), reuse `keyOf(saved.monidKeyEnc, source.MONID_API_KEY)` in `resolveJobSearchConfig()`, route `withMonid()` (`src/lib/monid-jobs.ts`) through `loadJobSearchConfig()`, protect `monidKeyEnc` via `SECRET_SETTINGS` in `data-export.ts`/`data-import.ts`, and never return the plaintext key in `jobSearchView()` (`keyState` only).
+   - **Why:** Reuses Dossier's existing AES-256-GCM authenticated encryption and key-isolation model (`JOB_SOURCE_KEY` HKDF subkey, so a key saved for job sources cannot be decrypted by other subsystems), requires zero Prisma schema migrations, takes effect immediately with no app restart, and preserves backward compatibility for self-hosted/Docker users who already set `MONID_API_KEY` in `.env`.
+
+2. **Dual In-App Entry Points (`Settings → Job search` + Inline Setup Card on `/jobs`)**
+   - **Decision:** Expose the encrypted password `KeyField` (with explicit **Save key**, **Remove saved key**, and **Test connection**) under **Settings → Job search → Monid**, *and* render an inline **Add your Monid API key** card directly at the top of **Find jobs (`/jobs`)** whenever Monid is selected without a key.
+   - **Why:** Users typically discover they need a Monid key the moment they open **Find jobs**; letting them paste and save it right there eliminates extra navigation while **Settings → Job search** remains the single place to rotate, clear, or test the key later.
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** Showing an explicit **Save key** button alongside blur/Enter auto-save in `KeyField` slightly expands the input row while typing, in exchange for unambiguous confirmation for desktop users who expect a clickable Save button.
+- **Revisit if:** Monid introduces OAuth or workspace-scoped tokens requiring expiry/refresh metadata alongside the key.

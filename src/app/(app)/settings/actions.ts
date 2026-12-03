@@ -185,16 +185,21 @@ export const saveJobSearchDetails = action(
 /** Saves a source's key, encrypted for job sources only, or removes it. The key never comes back to the browser. */
 export const saveJobSourceKey = action(
   z.object({
-    source: z.enum(["JSEARCH", "ADZUNA"]),
+    source: z.enum(["MONID", "JSEARCH", "ADZUNA"]),
     change: z.discriminatedUnion("action", [
       z.object({ action: z.literal("set"), value: z.string().trim().min(1).max(1000) }),
       z.object({ action: z.literal("clear") }),
     ]),
   }),
-  async ({ source, change }) => {
-    const field = source === "JSEARCH" ? "jsearchKeyEnc" : "adzunaKeyEnc";
+  async ({ source, change }, { toast }) => {
+    const field = source === "MONID" ? "monidKeyEnc" : source === "JSEARCH" ? "jsearchKeyEnc" : "adzunaKeyEnc";
     const current = await loadSettings();
     await saveSettings({ [field]: applySecretChange(JOB_SOURCE_KEY, current[field], change) });
+    revalidatePath("/settings");
+    revalidatePath("/jobs");
+    if (source === "MONID") {
+      toast(change.action === "set" ? "Saved Monid API key (encrypted)." : "Removed saved Monid API key.");
+    }
     return loadView();
   },
 );
@@ -348,6 +353,6 @@ export const setConnector = action(z.object({ on: z.boolean() }), async ({ on })
 export const disconnectClaude = action(z.object({}), async (_input, { toast }) => {
   if (!(await loadSettings()).connectorEnabledAt) throw new ActionError("The Claude connector is off already.");
   await saveSettings({ connectorEnabledAt: new Date().toISOString() });
-  toast("Claude is disconnected. Connect it again from Claude to use Dossier there.");
+  toast("Claude is disconnected. Connect it again from Claude to use Almanac there.");
   return null;
 });

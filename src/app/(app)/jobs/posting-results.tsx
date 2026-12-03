@@ -495,7 +495,7 @@ function PostingList({
             >
               {/* Row 1: Strong role title + state/score */}
               <span className="flex items-start justify-between gap-3">
-                <span className="text-[15px] leading-snug font-semibold text-pretty text-ink">{title}</span>
+                <span className="text-field leading-snug font-semibold text-pretty text-ink">{title}</span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   <StateBadges state={posting.state} />
                   {posting.state.score ? (
@@ -509,7 +509,7 @@ function PostingList({
               </span>
 
               {/* Row 2: Company · Place · Remote */}
-              <span className="text-[13.5px] font-medium text-muted">
+              <span className="text-control font-medium text-muted">
                 {[posting.company, posting.place, posting.remote ? "Remote" : ""].filter(Boolean).join(" · ")}
               </span>
 
@@ -534,7 +534,7 @@ function PostingList({
               </span>
 
               {/* Row 4: Clean flat fetch-source footer */}
-              <span className="mt-0.5 flex items-center justify-between gap-3 border-t border-line pt-2 text-[11.5px] text-muted">
+              <span className="mt-0.5 flex items-center justify-between gap-3 border-t border-line pt-2 text-label text-muted">
                 <span>
                   Fetched from <strong className="font-medium text-ink">{fetchedName}</strong>
                 </span>
@@ -790,7 +790,7 @@ function PostingDetail({
                 This is only the start of the posting. When you start an application, you can paste the rest from the posting&apos;s page.
               </p>
             )}
-            <div className="text-[14.5px] leading-[1.65] whitespace-pre-line text-document">{text.text || "The source didn't send a description."}</div>
+            <div className="text-field leading-[1.65] whitespace-pre-line text-document">{text.text || "The source didn't send a description."}</div>
           </>
         )}
       </div>
