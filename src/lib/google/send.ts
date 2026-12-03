@@ -3,6 +3,7 @@ import "server-only";
 import { ApplicationStatus, ColdEmailStatus, DocumentKind, EmailDirection } from "@/generated/prisma/enums";
 import { unitsSchema } from "@/lib/application-data";
 import { emailAddresses, emailParts } from "@/lib/application-email";
+import { resolveBaseResumePdf } from "@/lib/base-resume-pdf";
 import { resolveFileName } from "@/lib/file-name";
 import { renderPdf } from "@/lib/pdf/render";
 import { prisma } from "@/lib/prisma";
@@ -136,7 +137,10 @@ export async function sendReply(emailId: string, body: string): Promise<{ applic
 }
 
 /** Sends a cold outreach email from its selected (or primary) Gmail account and starts tracking replies. */
-export async function sendColdEmail(coldEmailId: string): Promise<{ threadId: string }> {
+export async function sendColdEmail(
+  coldEmailId: string,
+  options: { attachBaseResume?: boolean } = {},
+): Promise<{ threadId: string; attachedResume: string | null }> {
   const record = await prisma.coldEmail.findUnique({ where: { id: coldEmailId } });
   if (!record) throw new GoogleError("unavailable", "That cold email no longer exists.");
   if (!record.toEmail.trim() || !record.subject.trim() || !record.body.trim()) {
@@ -146,15 +150,34 @@ export async function sendColdEmail(coldEmailId: string): Promise<{ threadId: st
   const account = await loadGoogleAccount(record.googleAccountId ?? undefined);
   if (!account) throw new GoogleError("not-connected", "Connect a Gmail account in Settings → Google first.");
 
+  const profileNameRaw = await loadProfileName();
+  const profileName = profileNameRaw.trim();
+  const now = new Date();
+
+  const attachments: Attachment[] = [];
+  let attachedResume: string | null = null;
+  if (options.attachBaseResume) {
+    const resolved = await resolveBaseResumePdf({
+      name: profileName,
+      company: record.company,
+      role: record.role,
+      date: now,
+    });
+    attachments.push({
+      fileName: resolved.fileName,
+      contentType: "application/pdf",
+      data: resolved.pdf,
+    });
+    attachedResume = resolved.fileName;
+  }
+
   const to = record.toName.trim() ? `${record.toName.trim().replace(/[<>"]/g, "")} <${record.toEmail.trim()}>` : record.toEmail.trim();
   const from = await sender(account.email);
   const sent = await sendMail(
-    { from, to, subject: record.subject.trim(), body: record.body.trim() },
+    { from, to, subject: record.subject.trim(), body: record.body.trim(), attachments: attachments.length > 0 ? attachments : undefined },
     { threadId: record.threadId ?? undefined, accountId: account.id },
   );
-  const now = new Date();
   const defaultFollowUp = record.followUpAt ?? new Date(now.getTime() + 4 * 86_400_000);
-  const profileName = (await loadProfileName()).trim();
 
   await prisma.$transaction([
     prisma.coldEmail.update({
@@ -186,5 +209,5 @@ export async function sendColdEmail(coldEmailId: string): Promise<{ threadId: st
       update: {},
     }),
   ]);
-  return { threadId: sent.threadId };
+  return { threadId: sent.threadId, attachedResume };
 }

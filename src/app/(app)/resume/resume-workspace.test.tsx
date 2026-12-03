@@ -12,7 +12,14 @@ import { themeFile } from "@/lib/theme-file";
 import { deleteTheme, duplicateTheme, importTheme, saveTheme, setBaseTheme } from "./actions";
 import { ResumeWorkspace, type ResumeWorkspaceProps } from "./resume-workspace";
 
-vi.mock("./actions", () => ({ setBaseTheme: vi.fn(), saveTheme: vi.fn(), duplicateTheme: vi.fn(), deleteTheme: vi.fn(), importTheme: vi.fn() }));
+vi.mock("./actions", () => ({
+  setBaseTheme: vi.fn(),
+  setBaseResumeMode: vi.fn(),
+  saveTheme: vi.fn(),
+  duplicateTheme: vi.fn(),
+  deleteTheme: vi.fn(),
+  importTheme: vi.fn(),
+}));
 vi.mock("@/components/toast", () => {
   const toast = vi.fn();
   return {

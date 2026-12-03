@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 
+import { isAiConfigured } from "@/lib/ai/config";
+import { loadUploadedBaseResumeMeta } from "@/lib/base-resume-pdf";
 import { loadProfile } from "@/lib/profile-data";
 import { maxPages } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
@@ -9,9 +11,16 @@ import { ResumeWorkspace } from "./resume-workspace";
 
 export const metadata: Metadata = { title: "Base resume" };
 
-/** The base resume: a live preview of the profile in the chosen theme (RES-1). */
+/** The base resume: a live preview of the profile in the chosen theme or an uploaded PDF (RES-1). */
 export default async function BaseResumePage() {
-  const [profile, themes, settings, usage] = await Promise.all([loadProfile(), loadThemes(), loadSettings(), loadThemeUsage()]);
+  const [profile, themes, settings, usage, uploadedPdf, aiReady] = await Promise.all([
+    loadProfile(),
+    loadThemes(),
+    loadSettings(),
+    loadThemeUsage(),
+    loadUploadedBaseResumeMeta(),
+    isAiConfigured(),
+  ]);
   return (
     <ResumeWorkspace
       profile={profile}
@@ -22,6 +31,9 @@ export default async function BaseResumePage() {
       includeReferences={settings.includeRefs}
       language={settings.resumeLanguage}
       maxPages={maxPages(settings.pageLimit)}
+      uploadedPdf={uploadedPdf}
+      baseResumeMode={uploadedPdf ? settings.baseResumeMode : "profile"}
+      aiReady={aiReady}
     />
   );
 }

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { DocumentKind } from "@/generated/prisma/enums";
+import { resolveBaseResumePdf } from "@/lib/base-resume-pdf";
 import { resolveFileName } from "@/lib/file-name";
 import { holdPdf, pdfDownload } from "@/lib/pdf/downloads";
 import { renderPdf } from "@/lib/pdf/render";
@@ -47,10 +48,8 @@ async function renderRequested(request: NextRequest): Promise<{ pdf: Uint8Array;
   const date = new Date();
 
   if (doc === "base") {
-    return {
-      pdf: await renderPdf("/print/base"),
-      fileName: resolveFileName(settings.fileNamePattern, { name, doc: DocumentKind.RESUME, date }),
-    };
+    const resolved = await resolveBaseResumePdf({ name, date });
+    return { pdf: resolved.pdf, fileName: resolved.fileName };
   }
 
   if (doc !== "resume" && doc !== "letter") return notFound("There's no such document to download.");

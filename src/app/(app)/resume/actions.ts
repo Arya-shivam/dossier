@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { action, ActionError } from "@/lib/action";
+import { loadUploadedBaseResumeMeta } from "@/lib/base-resume-pdf";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_BASE_THEME } from "@/lib/settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
@@ -12,6 +13,21 @@ import { parseThemeFile, themeFieldsSchema } from "@/lib/theme-file";
 import type { ThemeData } from "@/lib/themes";
 
 const THEME_GONE = "That theme doesn't exist anymore. Reload the page to see your themes.";
+
+/** Switches the active Base Resume between the profile-built resume and the uploaded PDF. */
+export const setBaseResumeMode = action(
+  z.object({ mode: z.enum(["profile", "uploaded"]) }),
+  async ({ mode }, { toast }) => {
+    if (mode === "uploaded") {
+      const uploaded = await loadUploadedBaseResumeMeta();
+      if (!uploaded) throw new ActionError("Upload a PDF resume first.");
+    }
+    await saveSettings({ baseResumeMode: mode });
+    revalidatePath("/resume");
+    toast(mode === "uploaded" ? "Using your uploaded PDF as Base Resume." : "Using your profile-built resume as Base Resume.");
+    return { mode };
+  },
+);
 
 /** Makes a theme the base resume theme (RES-2). */
 export const setBaseTheme = action(z.object({ id: z.string().min(1) }), async ({ id }) => {

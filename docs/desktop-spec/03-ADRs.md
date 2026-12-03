@@ -260,3 +260,26 @@ Open OAuth flows (both **Google** and **GitHub**) in the **system browser** retu
 ### Trade-offs & Revisit Trigger
 - **Trade-off:** Making Jev (System 1) the primary email classifier means routine emails get deterministic body-snippet summaries (`summarizeEmailForJev`) rather than LLM-rewritten prose summaries, in exchange for **~30× faster classification** (~1–2s for 60 emails vs. 5+ minutes with local LLMs) and near-zero token cost — while linked `INTERVIEW`/`QUESTION` replies still escalate to System 2 for free-form calendar timestamp (`confirmedAt`) and `questions[]` extraction. Capping initial Gmail sync to 60 messages / 14 days keeps first runs inside Gmail burst quotas, and bundling `fieldtheory@1.3.22` adds ~2–3 MB to the installer for zero-config daily X Bookmark sync.
 - **Revisit if:** Users explicitly ask for a multi-month historical Gmail backfill button (which should run as a resumable background `Job` with its own cursor rather than inside the synchronous inbox poll), or if a future `fieldtheory` release introduces native OS binaries requiring platform-specific build matrix handling.
+
+---
+
+## ADR-011: Default-All Gmail Sync with Self-Healing Backfill & Direct Base Resume PDF Import
+
+- **Status:** Accepted
+- **Context:**
+  1. **Silent empty Gmail sync:** On a fresh desktop install with `0` Applications and `0` ColdEmails, `gmailScope` defaulted to `"known"`. Gmail sync succeeded cleanly, fetched up to 60 messages, discarded 100% of them because none matched an existing Application or ColdEmail, advanced `GoogleAccount.historyId` to the mailbox tip, and reported *"Nothing new"*. Even switching `gmailScope` to `"all"` afterward left `historyId` at the tip so recent emails were never backfilled.
+  2. **Base Resume PDF import:** Many users already maintain a polished external PDF resume (LaTeX/Overleaf/Figma/Word) and expect an **Import PDF** button right on **Base resume** (`/resume`) — either to use their exact PDF directly for previews, downloads, and Cold Email attachments, or to parse it into their Dossier Profile with AI.
+
+### Decisions & Rationale
+
+1. **Default `gmailScope` to `"all"`, Self-Heal Empty-Account Cursors, and Filter Noise from `/inbox`**
+   - **Decision:** Change `gmailScope` default from `"known"` to `"all"`, reset `historyId = null` when users switch `"known"` → `"all"` in `saveGoogleSettings`, automatically fall back to the 14-day `searchMessages` backfill when `scope === "all"` sees `0` new history IDs on an account with `0` stored `EmailMessage` rows, filter `useful: false` noise out of `loadInbox().unmatched`, and fall back to a 7-day window in `refreshEmailDigest()` when the last 36h had no useful mail.
+   - **Why:** Makes Gmail sync work immediately out of the box for the Daily Useful Inbox digest and Inbox while keeping noise hidden via Jev System 1, and heals already-connected desktop installs automatically without manual DB resets.
+
+2. **Hybrid Base Resume PDF Import (Filesystem Storage in `DOSSIER_DATA_DIR` + Optional AI Profile Extraction)**
+   - **Decision:** Store an uploaded Base Resume PDF on disk at `<DOSSIER_DATA_DIR>/base-resume.pdf` (validated via `%PDF-` magic header, max 5 MB) with install-local metadata keys (`baseResumeMode`, `uploadedBaseResumeName`, `uploadedBaseResumeAt`) in `Setting` (zero Prisma migration). Expose `/api/resume/pdf` (`GET` inline preview, `POST` upload, `DELETE` remove), unify `/api/pdf?doc=base` and `sendColdEmail` through `resolveBaseResumePdf()`, and give users a single **Import PDF** dialog on `/resume` supporting both **Use PDF directly** and **Extract into Profile (AI)** (reusing `/api/profile/import`).
+   - **Why:** Preserves pixel-perfect user-designed PDFs (and eliminates Playwright render latency when attaching Base Resume to Cold Emails), keeps large binary blobs out of PostgreSQL and JSON exports (`INSTALL_SETTINGS`), respects Dossier's strict CSP (`default-src 'self'`, `object-src 'none'`) by previewing via same-origin `<iframe>`, and still lets users switch back to or populate their profile-built themed resume at any time.
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** Because `<DOSSIER_DATA_DIR>/base-resume.pdf` is stored on disk (like backups) and excluded from JSON data exports, moving to a new machine requires re-uploading the PDF (while Profile/Applications/Themes still export/import in JSON).
+- **Revisit if:** Users want to manage multiple named Base Resume PDFs (e.g., Backend vs. Full-Stack variants) and pick which PDF variant to attach per cold email.

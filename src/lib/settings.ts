@@ -139,7 +139,7 @@ export const settingsSchema = z.object({
   applicationsSort: z.string().catch("updated"),
   /** The dashboard's period as last left (E9-8). */
   dashboardPeriod: z.enum(["30d", "90d", "all"]).catch("all"),
-  /** Days without news before "Worth a look" suggests a follow-up (E9-9). */
+  /** Days without news before "Needs you today" suggests a follow-up (E9-9). */
   quietDays: z.coerce.number().int().min(1).max(60).catch(7),
   /** Experience, projects and education: newest first by date, or the order set by hand (E4-9). */
   experienceOrder: z.enum(["date", "manual"]).catch("date"),
@@ -151,6 +151,7 @@ export const settingsSchema = z.object({
   // decides. "OFF" is a choice. Each source keeps its own key, encrypted
   // like the AI key, so switching back and forth loses nothing.
   jobSource: z.enum([...JOB_SOURCES, "MONID", "OFF"]).nullable().catch(null),
+  monidKeyEnc: z.string().nullable().catch(null),
   jsearchKeyEnc: z.string().nullable().catch(null),
   /** Where the JSearch key is from: OpenWeb Ninja, or the RapidAPI marketplace. */
   jsearchHost: z.enum(JSEARCH_HOSTS).catch("openwebninja"),
@@ -197,9 +198,9 @@ export const settingsSchema = z.object({
   /** Read replies from Gmail. */
   gmailRead: flag(true),
   /** Which mail the inbox check reads: only threads Dossier knows and company domains, or every new mail. */
-  gmailScope: z.enum(["known", "all"]).catch("known"),
-  /** Minutes between inbox checks. */
-  gmailInterval: z.coerce.number().int().min(5).max(120).catch(10),
+  gmailScope: z.enum(["known", "all"]).catch("all"),
+  /** Minutes between inbox checks (default: once per hour). */
+  gmailInterval: z.coerce.number().int().min(5).max(120).catch(60),
   /** Look in the calendar for free times when an employer asks to meet. */
   calendarAvailability: flag(true),
   /** Add agreed interviews to the calendar. */
@@ -250,6 +251,10 @@ export const settingsSchema = z.object({
   fieldTheoryPath: z.string().nullable().catch(null),
   // Spam rescue pass during Gmail sync (scans recent spam for job/cold replies).
   gmailCheckSpam: flag(true),
+  // Base resume source: profile-built themed resume or an imported local PDF file in DOSSIER_DATA_DIR.
+  baseResumeMode: z.enum(["profile", "uploaded"]).catch("profile"),
+  uploadedBaseResumeName: z.string().nullable().catch(null),
+  uploadedBaseResumeAt: z.iso.datetime().nullable().catch(null),
 });
 export type SettingsData = z.output<typeof settingsSchema>;
 
