@@ -25,10 +25,12 @@ export async function proxy(request: NextRequest) {
   // Desktop launch handshake (ADR-005): verifies a one-time cryptographic token
   // from the Tauri shell itself and answers 404 outside desktop mode.
   if (pathname === "/api/desktop/session") return NextResponse.next();
-  // In desktop mode (ADR-007), Google OAuth runs in the user's system browser
-  // (which doesn't share cookies with WebView2); callback/route.ts verifies the
+  // In desktop mode (ADR-007), Google & GitHub OAuth run in the user's system browser
+  // (which doesn't share cookies with WebView2); each callback route verifies its
   // signed 10-minute HS256 OAuth state JWT directly.
-  if (pathname === "/api/google/callback" && isDesktopMode()) return NextResponse.next();
+  if ((pathname === "/api/google/callback" || pathname === "/api/github/callback") && isDesktopMode()) {
+    return NextResponse.next();
+  }
 
   const session = await decodeSession(
     request.cookies.get(SESSION_COOKIE)?.value,

@@ -22,6 +22,8 @@ export const JEV_THRESHOLDS = {
     hiringYes: 0.55,
     humanYes: 0.55,
     actionYes: 0.5,
+    financeYes: 0.65,
+    specificKindYes: 0.55,
     spamRescueMinSignal: 0.65,
   },
   bookmark: {
@@ -36,8 +38,20 @@ export const JEV_THRESHOLDS = {
   },
 } as const;
 
-// ─── Email & Spam Triage Questions ────────────────────────────────────────────
+// ─── Email & Spam Classification Questions ──────────────────────────────────
 
+export const JEV_REPLY_KIND_CHOICES = ["INTERVIEW", "OFFER", "REJECTION", "QUESTION", "ACKNOWLEDGEMENT"] as const;
+export type JevReplyKindChoice = (typeof JEV_REPLY_KIND_CHOICES)[number];
+
+export const JEV_EMAIL_KINDS = [...JEV_REPLY_KIND_CHOICES, "OTHER"] as const;
+export type JevEmailKind = (typeof JEV_EMAIL_KINDS)[number];
+
+/**
+ * Single-request parallel System One email classification questions:
+ * - 5 atomic Nouls score clutter, hiring relevance, human authorship, actionability, and finance/security alerts.
+ * - Companion Noul (`has_specific_reply_kind`) gates the 5-option `reply_kind` Choice so non-matching
+ *   correspondence maps cleanly to `"OTHER"` in code without a catch-all option diluting Choice probabilities.
+ */
 export const EMAIL_TRIAGE_QUESTIONS = {
   is_automated_clutter: {
     type: "noul",
@@ -69,6 +83,34 @@ export const EMAIL_TRIAGE_QUESTIONS = {
     criteria: {
       true: "Contains a question, scheduling request, deadline, link to complete an assessment, or clear reply expectation",
       false: "Informational only, receipt, passive update, or promotional copy requiring no response",
+    },
+  },
+  is_finance_or_account: {
+    type: "noul",
+    instructions: "Is `email` a financial, billing, bank, invoice, tax, or urgent account security notice?",
+    criteria: {
+      true: "Bank alert, invoice, payment receipt, subscription charge, tax notice, or account security warning",
+      false: "Hiring message, personal conversation, marketing newsletter, or general non-financial update",
+    },
+  },
+  has_specific_reply_kind: {
+    type: "noul",
+    instructions:
+      "Does `email` clearly fit one of: interview invitation, job offer, application rejection, application acknowledgement, or a specific question/assessment request?",
+    criteria: {
+      true: "Clearly invites to an interview or meeting, extends a job offer, declines a job application, confirms receiving an application, or asks the recipient a question or coding assessment",
+      false: "General announcement, newsletter, receipt, routine FYI update, or correspondence outside those five specific kinds",
+    },
+  },
+  reply_kind: {
+    type: "choice",
+    instructions: "Which kind of message best describes `email`?",
+    criteria: {
+      INTERVIEW: "Invites the recipient to an interview, screening call, or meeting, or proposes or confirms a meeting time",
+      OFFER: "Extends a job offer, compensation package, or employment contract",
+      REJECTION: "Declines a job application or states the employer will not move forward",
+      QUESTION: "Asks the recipient specific questions, requests information, or assigns a coding test or technical assessment",
+      ACKNOWLEDGEMENT: "Automatic or brief confirmation that a job application or submission was received",
     },
   },
 } as const satisfies Record<string, JevQuestion>;

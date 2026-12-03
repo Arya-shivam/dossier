@@ -61,8 +61,9 @@ Read the specification in order from architectural overview to concrete module d
      - **ADR-004:** System Edge/Chrome via Playwright CDP vs. Bundled Chromium vs. Typst/WeasyPrint
      - **ADR-005:** Loopback Security & One-Time Launch Token Auto-Session (`DOSSIER_DESKTOP=1`)
      - **ADR-006:** System Tray Daemon & Background Cron Lifecycle
-     - **ADR-007:** OAuth & Multi-User Public Distribution (Google Loopback, BYO Client, Future IMAP)
+     - **ADR-007:** OAuth & Multi-User Public Distribution (Google & GitHub Loopback, BYO Client, Future IMAP)
      - **ADR-008:** Build, Distribution, Code Signing & AGPL-3.0 Compliance
+     - **ADR-009:** Integration Sync Resilience (Gmail Quota/Pacing & Hourly Polling, Multi-Account GitHub Attribution, Chrome Profile Auto-Sync) & Windows Runtime Hardening
 
 ---
 

@@ -51,14 +51,27 @@ impl ManagedDatabase {
         settings.password = password;
         // Persist user data across launches (never wipe pgdata on exit).
         settings.temporary = false;
+        // Default 5s is too tight on slower Windows disks / AV scans during initdb.
+        settings.timeout = Some(std::time::Duration::from_secs(30));
 
         let mut pg = PostgreSQL::new(settings);
         pg.setup()
             .await
             .map_err(|e| format!("Embedded PostgreSQL setup failed: {e}"))?;
-        pg.start()
-            .await
-            .map_err(|e| format!("Embedded PostgreSQL failed to start: {e}"))?;
+
+        // If a previous Dossier process was force-killed (e.g. Ctrl+C or crash),
+        // an orphaned postgres.exe may still hold pgdata/postmaster.pid. Stop it
+        // cleanly before starting on our fresh loopback port.
+        if paths.pg_data_dir.join("postmaster.pid").exists() {
+            let _ = pg.stop().await;
+        }
+
+        pg.start().await.map_err(|e| {
+            let log_hint = read_pg_start_log_tail(&paths.pg_data_dir)
+                .map(|tail| format!("\n\nLast PostgreSQL log lines:\n{tail}"))
+                .unwrap_or_default();
+            format!("Embedded PostgreSQL failed to start: {e}{log_hint}")
+        })?;
 
         let exists = pg
             .database_exists(DB_NAME)
@@ -84,6 +97,17 @@ impl ManagedDatabase {
             let _ = pg.stop().await;
         }
     }
+}
+
+/// Reads the last few lines of `pgdata/start.log` so startup errors on Windows
+/// (where `pg_ctl` stdout/stderr are suppressed) remain actionable.
+fn read_pg_start_log_tail(pg_data_dir: &Path) -> Option<String> {
+    let raw = fs::read_to_string(pg_data_dir.join("start.log")).ok()?;
+    let lines: Vec<&str> = raw.lines().rev().take(8).collect();
+    if lines.is_empty() {
+        return None;
+    }
+    Some(lines.into_iter().rev().collect::<Vec<_>>().join("\n"))
 }
 
 /// Generates and persists a local random password for the embedded Postgres

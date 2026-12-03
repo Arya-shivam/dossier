@@ -11,15 +11,23 @@ import {
   BOOKMARK_TRIAGE_QUESTIONS,
   EMAIL_TRIAGE_QUESTIONS,
   JEV_BOOKMARK_CHOICE_CATEGORIES,
+  JEV_REPLY_KIND_CHOICES,
   JEV_THRESHOLDS,
   LEARNING_TOPICS,
   LEARNING_VISIT_QUESTIONS,
   type JevBookmarkCategory,
+  type JevEmailKind,
   type JevQuestion,
 } from "./jev-questions";
 import type { KeyState } from "./provider-options";
 
-export { JEV_BOOKMARK_CATEGORIES, type JevBookmarkCategory, type JevQuestion } from "./jev-questions";
+export {
+  JEV_BOOKMARK_CATEGORIES,
+  JEV_EMAIL_KINDS,
+  type JevBookmarkCategory,
+  type JevEmailKind,
+  type JevQuestion,
+} from "./jev-questions";
 
 const JEV_ENDPOINT = "https://api.typesafe.ai/v1/systemone";
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -223,27 +231,60 @@ function readScore(answers: Record<string, JevAnswer>, key: string, fallback = 1
 
 // ─── Domain Classifiers (Judgments from Jev, Truth Tables in Code) ───────────
 
-export const EMAIL_TRIAGE_CATEGORIES = ["job_reply", "cold_reply", "important", "noise"] as const;
+export const EMAIL_TRIAGE_CATEGORIES = ["job_reply", "cold_reply", "important", "finance", "noise"] as const;
 export type EmailTriageCategory = (typeof EMAIL_TRIAGE_CATEGORIES)[number];
 
 export type JevEmailClassification = {
   useful: boolean;
   category: EmailTriageCategory;
+  kind: JevEmailKind;
+  autoHandle: boolean;
+  summary: string;
+  /** True only when free-form System 2 extraction (calendar confirmedAt / questions[]) is genuinely needed. */
   needsDeepRead: boolean;
   signals: {
     isAutomatedClutter: number;
     isHiringRelated: number;
     isHumanDirect: number;
     needsAction: number;
+    isFinanceOrAccount: number;
+    hasSpecificReplyKind: number;
   };
   model: string;
 };
 
+const GREETING_LINE = /^(hi|hello|hey|dear|good\s+(morning|afternoon|evening)|greetings)\b[^.!?\n]{0,45}[,:!]?\s*$/i;
+
 /**
- * System 1 email & spam triage via Jev:
- * Jev supplies 4 atomic judgments in parallel over `{ email: { from, subject, body } }`,
- * and this truth table combines them with code-known context (`linkedToApplication`,
- * `linkedToColdEmail`, `isSpam`) to decide usefulness, category, and System 2 escalation.
+ * Extracts a crisp one-line summary from an email's body/subject so Jev-classified
+ * mail renders cleanly in Inbox, Conversation, and Daily Digest without a slow System 2 LLM call.
+ */
+export function summarizeEmailForJev(input: { subject: string; body: string }): string {
+  const cleanedLines = input.body
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/https?:\/\/\S{45,}/g, "[link]").replace(/\s+/g, " ").trim())
+    .filter((line) => line.length > 0 && !line.startsWith(">") && !/^[-_=*]{3,}$/.test(line));
+
+  // Skip leading salutation lines like "Hi Arya," when followed by real content.
+  while (cleanedLines.length > 1 && GREETING_LINE.test(cleanedLines[0]!)) {
+    cleanedLines.shift();
+  }
+
+  const candidate = cleanedLines.slice(0, 2).join(" ").trim() || input.subject.trim();
+  if (!candidate) return "";
+  if (candidate.length <= 180) return candidate;
+  const cut = candidate.slice(0, 177);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > 100 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
+/**
+ * System 1 primary email & spam classifier via Jev:
+ * Jev evaluates 7 atomic questions in parallel over `{ email: { from, subject, body } }`
+ * in a single ~100–250ms request, and this explicit truth table computes `useful`,
+ * `category`, `kind` (ReplyKind), `autoHandle`, deterministic `summary`, and whether
+ * System 2 (`readReply`) is needed solely for free-form interview/question extraction.
  */
 export async function jevClassifyEmail(
   input: {
@@ -275,6 +316,9 @@ export async function jevClassifyEmail(
   const isHiringRelated = readNoul(res.answers, "is_hiring_related", 0.5);
   const isHumanDirect = readNoul(res.answers, "is_human_direct", 0.5);
   const needsAction = readNoul(res.answers, "needs_action", 0.5);
+  const isFinanceOrAccount = readNoul(res.answers, "is_finance_or_account", 0.0);
+  const hasSpecificReplyKind = readNoul(res.answers, "has_specific_reply_kind", 0.0);
+  const pickedKind = readChoice(res.answers, "reply_kind", JEV_REPLY_KIND_CHOICES, "QUESTION");
   const t = JEV_THRESHOLDS.email;
 
   // Explicit truth table in code:
@@ -289,10 +333,14 @@ export async function jevClassifyEmail(
       (isHiringRelated >= t.spamRescueMinSignal || isHumanDirect >= t.spamRescueMinSignal);
   } else if (isHiringRelated >= t.hiringYes) {
     useful = true;
-  } else if (isAutomatedClutter >= t.clutterYes && isHumanDirect < t.humanYes) {
+  } else if (isAutomatedClutter >= t.clutterYes && isHumanDirect < t.humanYes && isFinanceOrAccount < t.financeYes) {
     useful = false;
   } else {
-    useful = isHumanDirect >= t.humanYes || needsAction >= t.actionYes || isAutomatedClutter < 0.4;
+    useful =
+      isHumanDirect >= t.humanYes ||
+      needsAction >= t.actionYes ||
+      isFinanceOrAccount >= t.financeYes ||
+      isAutomatedClutter < 0.4;
   }
 
   let category: EmailTriageCategory;
@@ -300,21 +348,50 @@ export async function jevClassifyEmail(
     category = "cold_reply";
   } else if (input.linkedToApplication || (useful && isHiringRelated >= t.hiringYes)) {
     category = "job_reply";
+  } else if (useful && isFinanceOrAccount >= t.financeYes) {
+    category = "finance";
   } else if (useful) {
     category = "important";
   } else {
     category = "noise";
   }
 
+  // Companion Noul gates `reply_kind` Choice; hiring-only kinds (`OFFER`/`REJECTION`/`ACKNOWLEDGEMENT`)
+  // also require hiring/linked context so bank/promo "offers" never get job-offer badges.
+  let kind: JevEmailKind = "OTHER";
+  if (useful && hasSpecificReplyKind >= t.specificKindYes) {
+    const hiringOnlyKind =
+      pickedKind === "OFFER" || pickedKind === "REJECTION" || pickedKind === "ACKNOWLEDGEMENT";
+    kind = hiringOnlyKind && category !== "job_reply" && !linked ? "OTHER" : pickedKind;
+  }
+
+  const autoHandle =
+    kind === "ACKNOWLEDGEMENT" ||
+    kind === "REJECTION" ||
+    (!useful && !linked);
+
+  // Jev completes ~95% of email classification directly; only escalate to slow System 2 LLM
+  // when a linked Application reply needs free-form calendar timestamp (`confirmedAt`) or `questions[]` extraction.
   const needsDeepRead =
     useful &&
-    (linked || category === "job_reply" || category === "cold_reply" || needsAction >= t.actionYes);
+    input.linkedToApplication &&
+    (kind === "INTERVIEW" || kind === "QUESTION");
 
   return {
     useful,
     category,
+    kind,
+    autoHandle,
+    summary: summarizeEmailForJev({ subject: input.subject, body: input.body }),
     needsDeepRead,
-    signals: { isAutomatedClutter, isHiringRelated, isHumanDirect, needsAction },
+    signals: {
+      isAutomatedClutter,
+      isHiringRelated,
+      isHumanDirect,
+      needsAction,
+      isFinanceOrAccount,
+      hasSpecificReplyKind,
+    },
     model: res.model || options.model || DEFAULT_JEV_MODEL,
   };
 }

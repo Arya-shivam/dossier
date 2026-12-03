@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { encryptSecret, JEV_API_KEY } from "@/lib/secrets";
 
-import { jevClassifyBookmark, jevClassifyEmail, jevClassifyLearningVisit, mapConcurrent, resolveJevConfig } from "./jev";
+import {
+  jevClassifyBookmark,
+  jevClassifyEmail,
+  jevClassifyLearningVisit,
+  mapConcurrent,
+  resolveJevConfig,
+  summarizeEmailForJev,
+} from "./jev";
 
 const SECRET = "test-secret-that-is-at-least-32-characters-long";
 
@@ -42,6 +49,9 @@ describe("Jev System 1 classifiers", () => {
             is_hiring_related: { type: "noul", noul: 0.02 },
             is_human_direct: { type: "noul", noul: 0.04 },
             needs_action: { type: "noul", noul: 0.05 },
+            is_finance_or_account: { type: "noul", noul: 0.01 },
+            has_specific_reply_kind: { type: "noul", noul: 0.03 },
+            reply_kind: { type: "choice", choice: "OFFER", confidence: 0.6 },
           },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
@@ -61,17 +71,22 @@ describe("Jev System 1 classifiers", () => {
       { apiKey: "ts_test" },
     );
 
-    // Verify structured JSON state object was sent
+    // Verify structured JSON state object & parallel reply_kind Choice were sent in one request
     const sentBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
     expect(sentBody.state).toMatchObject({ email: { subject: "50% off weekend sale!" } });
+    expect(sentBody.questions).toHaveProperty("reply_kind");
+    expect(sentBody.questions).toHaveProperty("has_specific_reply_kind");
 
     expect(verdict.useful).toBe(false);
     expect(verdict.category).toBe("noise");
+    expect(verdict.kind).toBe("OTHER");
+    expect(verdict.autoHandle).toBe(true);
     expect(verdict.needsDeepRead).toBe(false);
+    expect(verdict.summary).toBe("Use code SAVE50 before midnight.");
     expect(verdict.model).toBe("jev-1.14.0");
   });
 
-  it("rescues real hiring email from spam and requests System 2 deep read", async () => {
+  it("rescues real hiring email from spam and classifies kind directly in Jev without slow System 2", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -83,6 +98,9 @@ describe("Jev System 1 classifiers", () => {
               is_hiring_related: { type: "noul", noul: 0.94 },
               is_human_direct: { type: "noul", noul: 0.89 },
               needs_action: { type: "noul", noul: 0.91 },
+              is_finance_or_account: { type: "noul", noul: 0.01 },
+              has_specific_reply_kind: { type: "noul", noul: 0.95 },
+              reply_kind: { type: "choice", choice: "INTERVIEW", confidence: 0.94 },
             },
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -94,7 +112,7 @@ describe("Jev System 1 classifiers", () => {
       {
         from: "Recruiter <recruiter@startup.io>",
         subject: "Interview times for Backend Engineer",
-        body: "Are you free Thursday at 2pm?",
+        body: "Hi Arya,\n\nAre you free Thursday at 2pm?",
         isSpam: true,
         linkedToApplication: false,
         linkedToColdEmail: false,
@@ -104,7 +122,132 @@ describe("Jev System 1 classifiers", () => {
 
     expect(verdict.useful).toBe(true);
     expect(verdict.category).toBe("job_reply");
-    expect(verdict.needsDeepRead).toBe(true);
+    expect(verdict.kind).toBe("INTERVIEW");
+    expect(verdict.autoHandle).toBe(false);
+    expect(verdict.needsDeepRead).toBe(false);
+    expect(verdict.summary).toBe("Are you free Thursday at 2pm?");
+  });
+
+  it("escalates linked application INTERVIEW to System 2, but handles linked REJECTION purely in Jev", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              model: "jev-1.14.0",
+              answers: {
+                is_automated_clutter: { type: "noul", noul: 0.05 },
+                is_hiring_related: { type: "noul", noul: 0.96 },
+                is_human_direct: { type: "noul", noul: 0.92 },
+                needs_action: { type: "noul", noul: 0.9 },
+                is_finance_or_account: { type: "noul", noul: 0.01 },
+                has_specific_reply_kind: { type: "noul", noul: 0.97 },
+                reply_kind: { type: "choice", choice: "INTERVIEW", confidence: 0.96 },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              model: "jev-1.14.0",
+              answers: {
+                is_automated_clutter: { type: "noul", noul: 0.3 },
+                is_hiring_related: { type: "noul", noul: 0.98 },
+                is_human_direct: { type: "noul", noul: 0.4 },
+                needs_action: { type: "noul", noul: 0.04 },
+                is_finance_or_account: { type: "noul", noul: 0.01 },
+                has_specific_reply_kind: { type: "noul", noul: 0.96 },
+                reply_kind: { type: "choice", choice: "REJECTION", confidence: 0.98 },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        ),
+    );
+
+    const interview = await jevClassifyEmail(
+      {
+        from: "Hiring Manager <hm@acme.io>",
+        subject: "Re: Backend Engineer",
+        body: "Let's meet Tuesday at 3pm IST. Can you confirm your notice period?",
+        isSpam: false,
+        linkedToApplication: true,
+        linkedToColdEmail: false,
+      },
+      { apiKey: "ts_test" },
+    );
+    expect(interview.kind).toBe("INTERVIEW");
+    expect(interview.needsDeepRead).toBe(true);
+    expect(interview.autoHandle).toBe(false);
+
+    const rejection = await jevClassifyEmail(
+      {
+        from: "Recruiting <no-reply@acme.io>",
+        subject: "Update on your application",
+        body: "Unfortunately we will not be moving forward at this time.",
+        isSpam: false,
+        linkedToApplication: true,
+        linkedToColdEmail: false,
+      },
+      { apiKey: "ts_test" },
+    );
+    expect(rejection.kind).toBe("REJECTION");
+    expect(rejection.autoHandle).toBe(true);
+    expect(rejection.needsDeepRead).toBe(false);
+  });
+
+  it("classifies bank/billing alerts as finance and blocks non-hiring OFFER badges", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            model: "jev-1.14.0",
+            answers: {
+              is_automated_clutter: { type: "noul", noul: 0.72 },
+              is_hiring_related: { type: "noul", noul: 0.02 },
+              is_human_direct: { type: "noul", noul: 0.05 },
+              needs_action: { type: "noul", noul: 0.3 },
+              is_finance_or_account: { type: "noul", noul: 0.93 },
+              has_specific_reply_kind: { type: "noul", noul: 0.75 },
+              reply_kind: { type: "choice", choice: "OFFER", confidence: 0.7 },
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    const finance = await jevClassifyEmail(
+      {
+        from: "Card Alerts <alerts@bank.example>",
+        subject: "Monthly statement & credit offer",
+        body: "Your April statement is ready for review.",
+        isSpam: false,
+        linkedToApplication: false,
+        linkedToColdEmail: false,
+      },
+      { apiKey: "ts_test" },
+    );
+
+    expect(finance.useful).toBe(true);
+    expect(finance.category).toBe("finance");
+    expect(finance.kind).toBe("OTHER");
+    expect(finance.needsDeepRead).toBe(false);
+  });
+
+  it("summarizes email body deterministically by skipping salutations and collapsing whitespace", () => {
+    expect(
+      summarizeEmailForJev({
+        subject: "Re: Backend Role",
+        body: "Hi Arya,\n\nThanks for applying! We'd love to schedule a 30-min chat.\nBest,\nMaya",
+      }),
+    ).toBe("Thanks for applying! We'd love to schedule a 30-min chat. Best,");
+    expect(summarizeEmailForJev({ subject: "Invoice #42", body: "   \n  " })).toBe("Invoice #42");
   });
 
   it("classifies useful bookmarks and maps companion Noul=no to other/clutter", async () => {

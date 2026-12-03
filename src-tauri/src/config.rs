@@ -34,9 +34,35 @@ pub struct RuntimePaths {
     pub launch_token: String,
 }
 
+/// Strips Windows extended-length verbatim path prefixes (`\\?\C:\...` -> `C:\...`,
+/// `\\?\UNC\host\share` -> `\\host\share`). Tauri's `resource_dir()` uses
+/// `std::fs::canonicalize()` on Windows, which prepends `\\?\` and causes Node.js
+/// `fs.realpathSync` to fail with `EISDIR: illegal operation on a directory, lstat 'C:'`.
+pub fn normalize_host_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(stripped) = path.to_str().and_then(strip_windows_verbatim_str) {
+            return PathBuf::from(stripped);
+        }
+    }
+    path
+}
+
+#[cfg(any(windows, test))]
+fn strip_windows_verbatim_str(s: &str) -> Option<String> {
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return Some(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        return Some(rest.to_string());
+    }
+    None
+}
+
 /// Ensures AppData subdirectories exist, reads optional `config.json`, chooses a
 /// free loopback port, and mints a fresh 256-bit launch token.
 pub fn init_runtime_paths(data_dir: PathBuf) -> Result<RuntimePaths, String> {
+    let data_dir = normalize_host_path(data_dir);
     let pg_data_dir = data_dir.join("pgdata");
     let pg_install_dir = data_dir.join("pg-bin");
     let logs_dir = data_dir.join("logs");
@@ -119,5 +145,19 @@ mod tests {
     fn pick_loopback_port_returns_nonzero_port() {
         let port = pick_loopback_port(0).expect("free port");
         assert!(port > 0);
+    }
+
+    #[test]
+    fn strips_windows_verbatim_and_unc_prefixes() {
+        assert_eq!(
+            strip_windows_verbatim_str(r"\\?\C:\Users\dev\dossier\resources\sidecar"),
+            Some(r"C:\Users\dev\dossier\resources\sidecar".to_string())
+        );
+        assert_eq!(
+            strip_windows_verbatim_str(r"\\?\UNC\fileserver\share\dossier"),
+            Some(r"\\fileserver\share\dossier".to_string())
+        );
+        assert_eq!(strip_windows_verbatim_str(r"C:\Users\dev\dossier"), None);
+        assert_eq!(strip_windows_verbatim_str("/Applications/Dossier.app"), None);
     }
 }

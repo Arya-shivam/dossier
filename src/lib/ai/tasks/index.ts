@@ -9,6 +9,6 @@ export { REGENERATE_UNIT_VERSION, regenerateUnit } from "./regenerate-unit";
 export { TAILOR_RESUME_VERSION, tailorResume } from "./tailor-resume";
 export { WRITE_COVER_LETTER_VERSION, writeCoverLetter } from "./write-cover-letter";
 export { WRITE_EMAIL_VERSION, writeEmail } from "./write-email";
-export { CLASSIFY_REPLY_VERSION, classifyReply, type Classified } from "./classify-reply";
+export { CLASSIFY_REPLY_VERSION, SUGGESTED_STATUS, classifyReply, type Classified } from "./classify-reply";
 export { DRAFT_REPLY_VERSION, draftReply, type DraftedReply } from "./draft-reply";
 export { SCORE_POSTING_VERSION, scorePosting, type PostingScore } from "./score-posting";

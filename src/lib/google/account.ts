@@ -214,45 +214,142 @@ export async function accessToken(group: ScopeGroup, signal?: AbortSignal, accou
 }
 
 const MAX_BYTES = 30 * 1024 * 1024;
+const TRANSIENT_RATE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "backendError"]);
+const QUOTA_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "dailyLimitExceeded"]);
+const MAX_RATE_LIMIT_RETRIES = 3;
+
+type GoogleErrorPayload = {
+  error?: {
+    status?: string;
+    message?: string;
+    errors?: { reason?: string; message?: string }[];
+  };
+};
+
+/** Extracts Google's structured error reason (e.g. `userRateLimitExceeded` vs `insufficientPermissions`). */
+export function parseGoogleErrorReason(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const err = (payload as GoogleErrorPayload).error;
+  if (!err || typeof err !== "object") return null;
+  const firstReason = err.errors?.find((entry) => typeof entry?.reason === "string" && entry.reason.trim())?.reason?.trim();
+  if (firstReason) return firstReason;
+  if (typeof err.status === "string" && err.status.trim()) return err.status.trim();
+  return null;
+}
+
+/** True when a 403/429 response is a transient per-user burst limit that should back off and retry. */
+export function isTransientGoogleRateLimit(status: number, reason: string | null): boolean {
+  if (status === 429) return true;
+  if (status === 403 && reason) {
+    return TRANSIENT_RATE_LIMIT_REASONS.has(reason) || reason === "RESOURCE_EXHAUSTED";
+  }
+  return false;
+}
+
+function retryDelayMs(attempt: number, retryAfterHeader: string | null): number {
+  const parsedSeconds = retryAfterHeader ? Number(retryAfterHeader) : Number.NaN;
+  if (Number.isFinite(parsedSeconds) && parsedSeconds > 0) {
+    return Math.min(parsedSeconds * 1000, 10_000);
+  }
+  // Exponential backoff (500ms, 1000ms, 2000ms) + random jitter (0..250ms) to avoid synchronized bursts.
+  const base = 500 * 2 ** attempt;
+  const jitter = Math.floor(Math.random() * 250);
+  return base + jitter;
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new Error("Aborted"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error("Aborted"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 /**
  * Calls a Google API with the specified (or primary) account's token and returns its JSON.
- * Errors become GoogleErrors; tokens never reach a message or the log.
+ * Retries transient GET rate-limit responses (429 and 403 userRateLimitExceeded/rateLimitExceeded)
+ * with exponential backoff + jitter so bursty Gmail syncs don't misreport quota throttling as
+ * missing OAuth permissions. Tokens never reach a message or the log.
  */
 export async function googleFetch<T = unknown>(
   group: ScopeGroup,
   url: string | URL,
-  { method = "GET", body, signal, accountId }: { method?: string; body?: unknown; signal?: AbortSignal; accountId?: string } = {},
+  {
+    method = "GET",
+    body,
+    signal,
+    accountId,
+    retryBaseMs,
+  }: { method?: string; body?: unknown; signal?: AbortSignal; accountId?: string; retryBaseMs?: number } = {},
 ): Promise<T> {
   const account = await loadGoogleAccount(accountId);
   if (!account) throw new GoogleError("not-connected", "Connect your Google account in Settings → Google first.");
   const token = await accessToken(group, signal, account.id);
-  const timeout = AbortSignal.timeout(30_000);
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      cache: "no-store",
-    });
-  } catch {
-    throw new GoogleError("unavailable", "Couldn't reach Google. Try again in a moment.");
-  }
   const path = new URL(url).pathname;
-  if (response.status === 401) {
-    tokens.delete(account.id);
-    throw new GoogleError("revoked", `Google no longer accepts Dossier's access for ${account.email}. Connect it again.`, `${path}: 401`);
+  const isRetryableMethod = method.toUpperCase() === "GET";
+
+  for (let attempt = 0; ; attempt++) {
+    const timeout = AbortSignal.timeout(30_000);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method,
+        headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        cache: "no-store",
+      });
+    } catch {
+      throw new GoogleError("unavailable", "Couldn't reach Google. Try again in a moment.");
+    }
+
+    if (response.status === 401) {
+      tokens.delete(account.id);
+      throw new GoogleError("revoked", `Google no longer accepts Dossier's access for ${account.email}. Connect it again.`, `${path}: 401`);
+    }
+
+    if (response.status === 403 || response.status === 429) {
+      const errorPayload = await response.json().catch(() => null);
+      const reason = parseGoogleErrorReason(errorPayload);
+      const detail = reason ? `${path}: ${response.status} (${reason})` : `${path}: ${response.status}`;
+
+      if (isRetryableMethod && isTransientGoogleRateLimit(response.status, reason) && attempt < MAX_RATE_LIMIT_RETRIES) {
+        const delay =
+          retryBaseMs !== undefined ? retryBaseMs * 2 ** attempt : retryDelayMs(attempt, response.headers.get("retry-after"));
+        try {
+          await sleepWithSignal(delay, signal);
+        } catch {
+          throw new GoogleError("unavailable", "Couldn't reach Google. Try again in a moment.");
+        }
+        continue;
+      }
+
+      if (response.status === 429 || (reason && (QUOTA_REASONS.has(reason) || reason === "RESOURCE_EXHAUSTED"))) {
+        throw new GoogleError("quota", "Google asks Dossier to slow down. Try again in a few minutes.", detail, response.status);
+      }
+      throw new GoogleError("scope", "Google refused that. Check the permissions in Settings → Google.", detail, response.status);
+    }
+
+    if (response.status === 404 || response.status === 410) {
+      throw new GoogleError("unavailable", "Google couldn't find that. It may have been deleted.", `${path}: ${response.status}`, response.status);
+    }
+    if (!response.ok) {
+      throw new GoogleError("unavailable", "Google had a problem with that. Try again in a moment.", `${path}: HTTP ${response.status}`, response.status);
+    }
+    if (response.status === 204) return undefined as T;
+    const length = Number(response.headers.get("content-length") ?? 0);
+    if (length > MAX_BYTES) throw new GoogleError("unavailable", "Google's answer was too big.", `${path}: ${length} bytes`);
+    return (await response.json()) as T;
   }
-  if (response.status === 403) throw new GoogleError("scope", "Google refused that. Check the permissions in Settings → Google.", `${path}: 403`);
-  if (response.status === 429) throw new GoogleError("quota", "Google asks Dossier to slow down. Try again in a few minutes.", `${path}: 429`);
-  if (response.status === 404 || response.status === 410) {
-    throw new GoogleError("unavailable", "Google couldn't find that. It may have been deleted.", `${path}: ${response.status}`, response.status);
-  }
-  if (!response.ok) throw new GoogleError("unavailable", "Google had a problem with that. Try again in a moment.", `${path}: HTTP ${response.status}`, response.status);
-  if (response.status === 204) return undefined as T;
-  const length = Number(response.headers.get("content-length") ?? 0);
-  if (length > MAX_BYTES) throw new GoogleError("unavailable", "Google's answer was too big.", `${path}: ${length} bytes`);
-  return (await response.json()) as T;
 }

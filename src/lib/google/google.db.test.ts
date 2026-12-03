@@ -123,6 +123,7 @@ describe("Send with Gmail (E15-2)", () => {
 
 describe("the inbox check (E15-3)", () => {
   it("links replies in a known thread or from the company's domain, and has the AI read them", async () => {
+    await prisma().setting.create({ data: { key: "gmailScope", value: "known" } });
     await sendApplicationEmail("nw");
     mailbox = [
       { id: "m1", threadId: "thread-new", from: "Anna Keller <a.keller@northwind.example>", subject: "Re: Application", text: "Could we talk next week?\n\nOn Mon, Jane wrote:\n> I'm applying" },

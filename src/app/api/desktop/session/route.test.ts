@@ -50,4 +50,13 @@ describe("GET /api/desktop/session (ADR-005)", () => {
     expect(forged.status).toBe(403);
     expect(startSession).not.toHaveBeenCalled();
   });
+
+  it("preserves the 127.0.0.1 Host header even when Next.js rewrites request.url to localhost", async () => {
+    const req = new NextRequest(`http://localhost:34821/api/desktop/session?token=${"a".repeat(64)}`, {
+      headers: { host: "127.0.0.1:34821" },
+    });
+    const res = await GET(req);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://127.0.0.1:34821/");
+  });
 });

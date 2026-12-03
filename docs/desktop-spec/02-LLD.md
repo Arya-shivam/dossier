@@ -149,7 +149,7 @@ Four optional environment variables are added to the Zod schema:
      - If invalid or already consumed → return `403 Forbidden` with `Cache-Control: no-store`.
   4. On success:
      - Calls `startSession({ persistent: true })` (issues standard encrypted A256GCM JWE `dossier_session` cookie valid for 30 days, `HttpOnly`, `SameSite=Lax`).
-     - Returns `302 Found` redirect to `/` with `Cache-Control: no-store`.
+     - Preserves the validated loopback `Host` header (`127.0.0.1:<port>` or `localhost:<port>`) when constructing the `302 Found` redirect to `/` with `Cache-Control: no-store`. **Why:** Next.js standalone rewrites `request.url` internally to `http://localhost:<port>/`; redirecting to `localhost` when the WebView requested `127.0.0.1` causes the browser to drop the host-scoped `dossier_session` cookie and bounce to `/login`.
 
 #### Why This Design Is Attack-Resistant
 - **No unauthenticated backdoor:** Even on `127.0.0.1`, every route and Server Action still checks `dossier_session`.
@@ -180,6 +180,79 @@ If every candidate fails to launch, `render.ts` throws a clear, user-actionable 
 
 ---
 
+### 2.5 Integration Sync & Desktop OAuth Contracts
+
+#### Desktop External-Browser OAuth (`src/proxy.ts`, `/api/google/callback`, `/api/github/callback`)
+- In desktop mode (`DOSSIER_DESKTOP=1`), both Google and GitHub consent flows open in the user's **system browser** (not WebView2/WKWebView), which does not share WebView's `dossier_session` cookie.
+- `src/proxy.ts` exempts `/api/google/callback` and `/api/github/callback` strictly when `isDesktopMode()` is true.
+- Each callback handler verifies its short-lived (10-minute) HS256 signed OAuth `state` JWT derived from `DOSSIER_SECRET` and, when invoked from an external desktop browser without a session cookie, renders a self-contained HTML confirmation page instructing the user to close the tab and return to Dossier Desktop.
+
+#### Gmail Sync Resilience (`src/lib/google/account.ts`, `src/lib/google/sync.ts`, `src/lib/settings.ts`)
+- **Hourly default polling:** `gmailInterval` defaults to `60` minutes (`settings.ts` & `startInboxSchedule()`), reducing background quota churn and laptop wakeups while still allowing users to adjust between 5 and 120 minutes or click **Check now**.
+- **Error classification & exponential backoff with jitter (`googleFetch`):** Google APIs return HTTP `403` with `{ error: { errors: [{ reason: "userRateLimitExceeded" | "rateLimitExceeded" }] } }` (in addition to `429`) on burst quota limits. `googleFetch` parses Google's structured error reason, retries idempotent `GET` requests up to 3 times (`500ms`, `1000ms`, `2000ms` + `0..250ms` jitter, or `Retry-After`), never blind-retries `POST /messages/send` (preventing duplicate outgoing mail), and maps exhausted quota errors to `GoogleError("quota")` rather than misreporting them as permission (`scope`) errors.
+- **Bounded initial backfill & light pacing (`runSyncForAccount`):** First sync pulls `newer_than:14d` capped at `INITIAL_SYNC_MAX = 60` messages (+ `SPAM_RESCUE_MAX = 20`), with `40ms` inter-request spacing on batches > 10 messages (~125 quota units/s, well under Gmail's 250 units/s per-user limit).
+- **Safe incremental persistence (checkpointing):** If a fetch error occurs mid-batch, emails already fetched are still upserted into `EmailMessage` before rethrowing, while `historyId` is **not** advanced until the entire batch succeeds — guaranteeing zero lost emails and zero redundant re-fetches on retry.
+- **Jev-first System 1 Email Classification (`src/lib/ai/jev-questions.ts`, `src/lib/ai/jev.ts`, `src/lib/google/sync.ts`):** When Jev (`TYPESAFE_API_KEY` / Settings) is configured, **Jev is the primary email classifier** running in parallel (`JEV_EMAIL_CONCURRENCY = 8`, ~100–250ms per email). A single `POST /v1/systemone` request sends 7 parallel questions over `{ email: { from, subject, body } }` (5 atomic Nouls + companion Noul `has_specific_reply_kind` + 5-option `reply_kind` Choice) and an explicit TypeScript truth table directly persists `useful`, `category` (`job_reply | cold_reply | important | finance | noise`), `kind` (`ReplyKind`), deterministic `summary` (`summarizeEmailForJev`), code-derived `suggestedStatus` (`SUGGESTED_STATUS[kind]`), `classifiedWith: "jev:<model>"`, and `handledAt` (for noise/acknowledgement/rejection). On each sync pass, Jev also backfills up to `JEV_UNCLASSIFIED_BACKFILL_MAX = 40` previously unclassified emails. Slow System 2 LLM deep reads (`readReply`, bounded at `MAX_DEEP_AI_READS = 15`) are only escalated for linked Application `INTERVIEW`/`QUESTION` replies (where free-form `confirmedAt` timestamps and `questions[]` extraction are needed) or when Jev is not configured. `rereadEmail` also falls back to `classifyEmailWithJev` when only Jev is configured.
+
+#### GitHub Multi-Account Sync (`src/lib/github/sync.ts`)
+- **Branch discovery:** Extracts feature branches from both `PushEvent` (`payload.ref` + `payload.head`) and `CreateEvent` (`payload.ref_type === "branch"`), plus directly fetches commits on open PRs authored by the account (`/repos/{repo}/pulls/{number}/commits`). **Why:** GitHub omits `payload.commits` on private/org `PushEvent`s, and `/repos/{repo}/branches` is sorted alphabetically rather than by recent activity.
+- **Cross-account commit attribution:** Attributes commits matching any connected `GitHubAccount.username`, any `PushEvent.payload.head` SHA pushed by the account, or any local git author login/email learned from commits the account explicitly pushed or opened in PRs — handling developers who push with an office account (`@iamaryaHK`) using a personal `git config user.email` (`@Arya-shivam`) without ever attributing teammates' commits.
+
+#### Chrome Learning History Profile Auto-Sync (`src/app/(app)/learning/learning-screen.tsx`)
+- Selecting a different Chrome profile saves `chromeHistoryPath` and immediately invokes `syncLearningHistoryAction({})` so the digest reflects the newly chosen profile without requiring a separate manual sync click.
+
+#### Bundled Field Theory CLI & Daily X Bookmarks Sync (`scripts/prepare-desktop-sidecar.mjs`, `src-tauri/src/sidecar.rs`, `src/lib/bookmarks/sync.ts`, `src/lib/daily-briefing/schedule.ts`)
+- **Zero-install bundling:** `prepare-desktop-sidecar.mjs` installs pinned `fieldtheory@1.3.22` (MIT license, pure Node.js ESM + WASM `sql.js` — zero native C++ addons) into `src-tauri/resources/sidecar/tools/node_modules/fieldtheory/` alongside Prisma CLI and asserts `bin/ft.mjs` exists before staging finishes.
+- **Direct Node execution without shell:** `sidecar.rs` passes `DOSSIER_FIELDTHEORY_CLI=<sidecar_root>/tools/node_modules/fieldtheory/bin/ft.mjs` into the Next.js sidecar env. `resolveFieldTheoryCliCommand()` prefers `DOSSIER_FIELDTHEORY_CLI` (or sibling `../tools/.../ft.mjs`) executed directly via Dossier's bundled `node(.exe)` (`process.execPath`) with `["sync", "--no-media", "--yes", "--max-minutes", "3"]`, falling back to `ft` on `PATH` only for Docker/self-hosted users.
+- **Automatic once-a-day execution:** `startNightlyBriefingSchedule()` (started in `src/instrumentation.ts`) invokes `syncXBookmarks({ runCli: true })` once per calendar day at `nightlyCronHour` (default `00:00`) with automatic startup/15-minute morning catch-up if the laptop was asleep (`nightlyLastRunDay !== today`).
+
+#### Cold Email Hiring Leads from X Bookmarks & In-App Direct Gmail Sender (`src/lib/outreach/bookmark-leads.ts`, `src/lib/google/send.ts`, `src/lib/daily-briefing/actions.ts`, `src/app/(app)/outreach/`)
+- **Deterministic lead extraction (`extractHiringLeads`):** Scans recent `XBookmark` rows (up to 400) for posts that have hiring intent (`category === "job"` or hiring-signal keywords like `hiring`, `apply`, `send your resume`, `open role`) **and** at least one valid contact email address. Normalizes obfuscated addresses (`name [at] company [dot] com`, `name (at) company.io`), deduplicates case-insensitively, and filters placeholder/automated addresses (`example.com`, `no-reply@`, image extensions). Infers `company` (from `"at <Company>"` / `"join <Company>"` or custom email domain), `role`, `recipientName`, and `headline`, and joins each lead against `ColdEmail` rows by lowercased `toEmail` to show live outreach status (`DRAFT` / `SENT` / `REPLIED` / `ARCHIVED`).
+- **In-app direct Gmail composer modal (`OutreachScreen`):** Clicking **Send email** on any hiring lead (or **Send email** on `/bookmarks`, which deep-links via `/outreach?to=&name=&company=&role=&context=`) opens an in-app Radix `Dialog` pre-filled with the lead's metadata, multi-email picker (when a post lists >1 email), source post preview, 1-click **Draft with AI from profile**, optional **Attach my Base Resume PDF**, and optional **Mark X bookmark as Done after sending**.
+- **Direct send & Base Resume PDF attachment (`sendColdEmail`, `sendDirectColdEmailAction`):** Sends directly through the user's connected Gmail account (`gmail.send` scope, choosing the sender account in the modal). When `attachBaseResume` is enabled, renders `/print/base` server-side via `renderPdf("/print/base")` (reusing the desktop Chromium/Edge PDF pipeline) and attaches it as a MIME PDF attachment using `resolveFileName(settings.fileNamePattern, ...)`. `sendDirectColdEmailAction` persists or updates the `ColdEmail` draft *before* calling Gmail so a transient send error never loses the user's drafted message.
+
+#### Desktop UI Decluttering (Preserving Monid Search & Application Tracking) (`src/lib/nav.ts`, `src/app/(app)/sidebar.tsx`, `src/app/(app)/layout.tsx`, `src/app/(app)/dashboard.tsx`, `src/app/(app)/settings/sections.ts`)
+- **Removed from primary chrome:** `Startups` and `Agent` sidebar entries (plus `countAgentQueue()` layout query and `Settings → Job agent`), the top `+ New application` sidebar CTA and live Daily Hub header CTA, sidebar `RepositoryLink`, the `"Self-hosted"` subtitle (replaced with `"Daily hub & career tracker"`), and the `Sign out` button when `isDesktopMode()` is true.
+- **Explicitly preserved:** The **Monid-based job search system** (`Find jobs` at `/jobs` and `Settings → Job search`) and **Applications** (`/applications`) stay first-class under the `Jobs` sidebar group, keeping end-to-end job discovery and application tracking intact alongside the Daily Hub (`Work (GitHub)`, `Learning & Vault`, `X Bookmarks`, `Cold email`, `Inbox`).
+
+#### Gmail Sync Default Scope, Self-Healing Backfill & Inbox Noise Filtering (`src/lib/settings.ts`, `src/lib/google/sync.ts`, `src/lib/google/actions.ts`, `src/lib/google/inbox-data.ts`)
+- **Default `gmailScope = "all"`:** Fresh installs default to reading all incoming inbox mail (excluding Promotions/Social/Forums/Chats) and letting Jev System 1 auto-hide noise (`useful: false`, `handledAt` set), rather than `"known"` (which silently dropped 100% of emails whenever a user had 0 applications/cold emails).
+- **Cursor reset & self-healing backfill:** Switching `gmailScope` from `"known"` → `"all"` in `saveGoogleSettings` clears `GoogleAccount.historyId = null`. In addition, `runSyncForAccount` checks if `scope === "all"`, `messagesSince(historyId)` returned 0 IDs, and the account has `0` stored `EmailMessage` rows — if so, it automatically triggers the bounded 14-day `searchMessages` backfill so installs whose cursor was parked under `"known"` recover on the very next sync.
+- **Clean Inbox & 7-day Digest Fallback:** `loadInbox().unmatched` filters out AI-classified noise (`useful: false` without application/cold-email link or spam rescue), and `refreshEmailDigest()` falls back from a 36-hour window to a 7-day window when no useful mail arrived in the last 36 hours.
+
+#### Base Resume PDF Import (`src/lib/base-resume-pdf.ts`, `src/app/api/resume/pdf/route.ts`, `src/app/api/pdf/route.ts`, `src/lib/google/send.ts`, `src/app/(app)/resume/`)
+- **Two-path PDF import modal on `/resume`:** Users click **Import PDF** to either (1) **Use this PDF directly as Base Resume** (instant, preserves exact LaTeX/Figma/Word layout, validates `%PDF-` magic header and 5 MB cap, writes `<DOSSIER_DATA_DIR>/base-resume.pdf` + `baseResumeMode`/`uploadedBaseResumeName`/`uploadedBaseResumeAt` settings, previews inline via same-origin `<iframe src="/api/resume/pdf">` allowed by CSP `default-src 'self'`), optionally also launching AI profile extraction; or (2) **Extract into Profile & themed resume (AI)** via existing `/api/profile/import` → `/profile/import?job=<id>`.
+- **Unified Base Resume resolution (`resolveBaseResumePdf`):** Both `GET/POST /api/pdf?doc=base` (Download PDF) and `sendColdEmail(..., { attachBaseResume: true })` call `resolveBaseResumePdf()`, serving the uploaded PDF directly (zero Playwright latency) when `baseResumeMode === "uploaded"` and falling back cleanly to `renderPdf("/print/base")` otherwise. Users can switch between `Uploaded PDF` and `Profile resume` or remove the uploaded PDF at any time.
+
+#### Unified Sync Date / Range Selection Across All Syncs (`src/lib/sync-range.ts`, `src/components/sync-range-picker.tsx`, all sync engines & screens)
+- **Single range contract (`syncRangeSchema`, `resolveSyncWindow`):** All manual sync actions (`checkInbox`, `syncGitHubWorkAction`, `syncLearningHistoryAction`, `syncBookmarksAction`, `runNightlyBriefingAction`) accept an optional `{ range?: { preset?: "1d" | "3d" | "7d" | "14d" | "30d" | "60d" | "90d" | "custom"; fromDate?: YYYY-MM-DD; toDate?: YYYY-MM-DD } }`. `resolveSyncWindow()` normalizes reversed dates, clamps lookback safely to `maxDays = 90`, computes UTC `since`/`until` ISO timestamps & day strings, and formats Gmail's search syntax (`newer_than:<N>d` for presets, or `after:YYYY/MM/DD before:<toDate + 1d>` for custom inclusive ranges because Gmail's `before:` operator is exclusive).
+- **Per-sync execution semantics:**
+  - **Gmail (`src/lib/google/sync.ts`):** Automated hourly polling (`range` omitted, `isExplicit === false`) stays on the fast incremental `historyId` cursor. Explicit manual range syncs (`isExplicit === true`) run a bounded `searchMessages` query (`max <= 120`, 40ms pacing) + range-scoped Spam rescue and only advance `historyId` when unbounded (`!hasUpperBound` or no existing cursor), so inspecting a historical window never corrupts the live incremental cursor.
+  - **GitHub (`src/lib/github/sync.ts`):** Applies `[sinceIso, untilIso]` across `PushEvent`/`CreateEvent` branch discovery, PR commits, Commit Search (`committer-date:>=YYYY-MM-DD` or `committer-date:YYYY-MM-DD..YYYY-MM-DD`), and per-branch commits (`&since=...&until=...`), and reflects `window.label` in today's `WORK` digest.
+  - **Chrome Learning (`src/lib/learning/chrome-history.ts`, `src/lib/learning/sync.ts`):** Converts `[sinceMs, untilMs]` into Chrome WebKit microsecond timestamps (`last_visit_time >= ? [AND last_visit_time <= ?]`) in SQLite and updates the `LEARNING` digest summary/prompt with `window.label`.
+  - **X Bookmarks (`src/lib/bookmarks/sync.ts`):** Filters parsed `bookmarks.jsonl` entries by `bookmarkedAt` within `[since, until]` (up to 500 items) and scopes on-demand re-classification to that range when explicit.
+  - **Dashboard Morning Briefing (`src/lib/daily-briefing/schedule.ts`, `src/app/(app)/morning-briefing.tsx`):** Passes the shared `SyncRangePicker` selection into both `Sync Inbox` and `Sync Briefing` (GitHub + Chrome Learning + X Bookmarks + Email digest).
+- **Reusable UI (`SyncRangePicker`):** Rendered consistently next to every sync button: `/inbox`, `/work`, `/learning`, `/bookmarks`, Dashboard Morning Briefing, `/outreach`, `Settings → Google`, and `Settings → GitHub & Nightly Briefing`.
+
+#### Categorized, Filterable & Sortable Inbox with Collapsible Application Linking (`src/lib/google/email-categories.ts`, `src/lib/google/inbox-data.ts`, `src/app/(app)/inbox/inbox-screen.tsx`)
+- **Categorization tags on every email card:** `resolveEmailCategory()` + `EMAIL_CATEGORY_META` display a consistent color-coded category pill (`Job / Application`, `Cold Outreach`, `Important`, `Personal`, `Finance`, `Security`, `Inbox`, `Noise / Promo`) alongside reply-kind badges (`Interview`, `Offer`, `Question`, `Rejection`, `Acknowledgement`), `Rescued from Spam`, `Needs reply`, linked application pill, and multi-account Gmail badge.
+- **Filter tabs, search, account filter & sorting:** `loadInbox()` raises the `unmatched` window to 120 useful emails and also loads up to 50 recent AI-filtered noise emails (`noise`) so users can filter by `All useful`, `Needs reply`, `Job & Outreach`, `Important & Personal`, `Finance & Security`, `Spam rescued`, and `Filtered noise`; search across sender/subject/summary/body/category; filter by Gmail account when >1 account is connected; and sort by `Newest first`, `Oldest first`, `Category`, or `Sender (A–Z)`.
+- **Decluttered application linking:** Replaces the permanently expanded `Choose application… + Link + Not job-related` bar on every unmatched card with an expandable inline email body preview (`Show email`), `Mark done`, `Hide`, and a collapsible `Link to app` toggle (shown only when tracked applications exist) with an inline explanation of thread-to-application linking.
+
+#### In-App Encrypted Monid API Key (`src/lib/settings.ts`, `src/lib/job-search/config.ts`, `src/lib/monid-jobs.ts`, `src/app/(app)/settings/job-search-section.tsx`, `src/app/(app)/jobs/monid-jobs-screen.tsx`)
+- **Zero-migration encrypted storage:** Adds `monidKeyEnc` to `settingsSchema` in `Setting`, encrypted at rest via AES-256-GCM using the purpose-scoped `JOB_SOURCE_KEY` derived from `DOSSIER_SECRET` (`applySecretChange` / `decryptSecret`). Included in `SECRET_SETTINGS` (`data-export.ts` / `data-import.ts`) so raw ciphertext is never dumped into standard exports, while optional key-included exports decrypt and re-encrypt it cleanly like JSearch/Adzuna.
+- **Resolution & secret-free UI contract:** `resolveJobSearchConfig()` resolves `monid` via `keyOf(saved.monidKeyEnc, source.MONID_API_KEY)` — preferring the in-app saved key, falling back to `MONID_API_KEY` if set in `.env`, and reporting `"unreadable"` without silent fallback if `DOSSIER_SECRET` changed. `jobSearchView()` only sends `{ keyState: "none" | "set" | "env" | "unreadable" }` to the browser — never the plaintext key. `withMonid()` in `src/lib/monid-jobs.ts` reads the resolved key from `loadJobSearchConfig()`.
+- **Two zero-friction in-app entry points:**
+  1. **Settings → Job search → Monid:** Renders a write-only password `KeyField` with an explicit **Save key** button (plus Enter/blur save), **Remove saved key**, and **Test connection** (enabled whenever `keyState` is `"set"` or `"env"`).
+  2. **Find jobs (`/jobs`) inline setup card:** When Monid is selected and no key is configured yet, displays an inline **Add your Monid API key** card right above the search form backed by `saveMonidApiKey`, immediately unlocking search without leaving `/jobs` or restarting the desktop app.
+
+#### Non-Blocking Monid Channel Quotes & Profile/Resume Skill Keyword Fallback (`src/lib/monid-jobs.ts`, `src/lib/job-search/profile-keywords.ts`, `src/lib/job-search/profile-keywords-data.ts`, `src/app/(app)/jobs/`)
+- **Partial-availability Monid quotes (`inspectPlans`, `searchMonidJobs`, `MonidJobsScreen`):** A single channel failing live schema/route verification no longer sets `ready = false` for the entire batch. `inspectPlans()` marks `ready = availableRuns.length > 0 && quotedCostUsd <= MONID_MAX_BATCH_QUOTE_USD` and returns a sanitized failure reason. The quote card shows which unavailable channel(s) will be skipped, enables approval for the remaining available channels (passing only available `sources` to `runMonidSearch`), and `searchMonidJobs()` skips any mid-flight unavailable channel at `$0` cost without invoking `monid_run`. When zero channels verify or the available total exceeds `$0.05`, the batch remains strictly blocked.
+- **X (`anyapi /twitter.search`) cursor-paginated `lynx` plan (`monid-jobs.ts`, `monid-x-posts.ts`):** Sends `{ query, route: "lynx", queryType: "Latest" }` without the removed `limit`/`requireSinglePage` fields or `cursor`, quoting flat `PER_CALL` pricing (`$0.00048/call`), enforcing `billedUnits <= 1` in `runPlan()`, and capping valid single-page responses (`<= 50` items) to `MONID_RESULTS_PER_SOURCE` (`10`) deduplicated posts in `normalizeMonidPosts()`.
+- **Blank-keyword fallback from Profile & Base Resume skills (`buildProfileJobKeywords`, `loadProfileJobKeywords`):** Leaving **Keywords** blank on `/jobs` automatically resolves a concise search query from `prisma.skill` (combined with `latestRole(experience)` when present), falling back to deterministic `Skills` section extraction from an uploaded Base Resume PDF (`readUploadedBaseResumePdf()` + `resumeText()`) if `prisma.skill` is empty, and finally to role/headline. Applied on both the client (`MonidJobsScreen` placeholder/hint + submit) and server (`getMonidQuote` + `profileSearch()`).
+
+---
+
 ## 3. Rust Tauri v2 Layer (`src-tauri/`) — Low-Level Contracts
 
 The Rust shell is strictly a **native OS supervisor** — zero business logic, zero SQL queries against Dossier tables, zero UI state.
@@ -196,7 +269,7 @@ stateDiagram-v2
     ShowSplash --> StartEmbeddedPG: No custom DATABASE_URL
     ShowSplash --> RunMigrations: Custom DATABASE_URL in config.json
 
-    StartEmbeddedPG --> EnsureDatabase: pg_isready OK
+    StartEmbeddedPG --> EnsureDatabase: pg_isready OK (timeout 30s)
     StartEmbeddedPG --> ShowFatalError: PG failed to start
     EnsureDatabase --> RunMigrations: DB "dossier" ready
 
@@ -204,12 +277,13 @@ stateDiagram-v2
     RunMigrations --> ShowFatalError: Migration failed
 
     SpawnSidecar --> PollHealth: Node sidecar spawned
-    PollHealth --> PollHealth: Non-200 / ECONNREFUSED (retry 200ms, max 30s)
+    PollHealth --> PollHealth: Non-200 / ECONNREFUSED (retry 200ms, max 60s)
     PollHealth --> NavigateApp: GET /api/health == 200
-    PollHealth --> ShowFatalError: Timeout (30s) or sidecar crashed
+    PollHealth --> ShowFatalError: Timeout (60s) or sidecar crashed
 
-    NavigateApp --> Running: WebView loads /api/desktop/session?token=...
-    Running --> HiddenInTray: User clicks Window [X]
+    NavigateApp --> Running: WebView loads /api/desktop/session?token=... (boot_ready=true)
+    ShowFatalError --> ShuttingDown: User clicks Window [X] (boot_ready=false)
+    Running --> HiddenInTray: User clicks Window [X] (boot_ready=true)
     HiddenInTray --> Running: Tray "Open Dossier" or 2nd launch
     Running --> ShuttingDown: Tray "Quit Dossier"
     HiddenInTray --> ShuttingDown: Tray "Quit Dossier"
@@ -224,11 +298,11 @@ stateDiagram-v2
 | File | Key Types & Functions | Responsibility |
 | --- | --- | --- |
 | `main.rs` | `fn main()` | Windows `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` attribute (suppresses console window on release) and delegates to `dossier_desktop_lib::run()`. |
-| `config.rs` | `DesktopConfig`, `RuntimePaths`, `load_config()`, `pick_port()`, `generate_launch_token()` | Resolves Tauri `app_data_dir()`, parses optional `config.json`, chooses preferred port `34821` (or OS ephemeral port if bound), generates 32-byte cryptographically random hex `launch_token`. |
-| `db.rs` | `ManagedDatabase`, `start_or_connect()`, `stop()` | If `config.database_url` is set, returns external URL. Otherwise configures `postgresql_embedded::PostgreSQL` with `data_dir = <AppData>/pgdata`, `installation_dir = <AppData>/pg-bin`, `host = "127.0.0.1"`, ephemeral port, starts Postgres, creates DB `dossier` if absent, and guarantees `postgresql.stop()` on shutdown. |
-| `sidecar.rs` | `ManagedSidecar`, `run_migrations()`, `spawn_server()`, `wait_for_health()`, `stop()` | Resolves bundled `resources/sidecar` (release) or repo root (dev), runs `prisma migrate deploy` + `seed.mjs`, spawns `node server.js` with `HOSTNAME=127.0.0.1`, `PORT`, `DOSSIER_DESKTOP=1`, `DOSSIER_DATA_DIR`, `DOSSIER_DESKTOP_LAUNCH_TOKEN`, `DATABASE_URL`, polls `GET /api/health` with 200ms backoff up to 30s, and kills the child process cleanly on exit. |
-| `tray.rs` | `setup_tray()`, `show_main_window()` | Registers OS system tray icon with menu items: `Open Dossier`, separator, `Open Data Folder`, separator, `Quit Dossier`. Intercepts `WindowEvent::CloseRequested` to `window.hide()` instead of terminating background schedulers. |
-| `lib.rs` | `AppState`, `run()` | Wires `tauri-plugin-single-instance`, `tauri-plugin-opener`, `tauri-plugin-log`, navigation interceptor (opens non-loopback `http(s)://` URLs like Google OAuth & job postings in system browser), spawns async boot task, and executes ordered teardown (`sidecar.stop()` → `db.stop()`) on Quit. |
+| `config.rs` | `DesktopConfig`, `RuntimePaths`, `normalize_host_path()`, `load_config()`, `pick_port()`, `generate_launch_token()` | Resolves Tauri `app_data_dir()`, strips Windows `\\?\` / `\\?\UNC\` verbatim path prefixes so Node.js/Prisma never fail with `EISDIR: lstat 'C:'`, parses optional `config.json`, chooses preferred port `34821` (or OS ephemeral port if bound), generates 32-byte cryptographically random hex `launch_token`. |
+| `db.rs` | `ManagedDatabase`, `start_or_connect()`, `stop()` | If `config.database_url` is set, returns external URL. Otherwise configures `postgresql_embedded::PostgreSQL` (`timeout = 30s`) with `data_dir = <AppData>/pgdata`, `installation_dir = <AppData>/pg-bin`, `host = "127.0.0.1"`, ephemeral port, cleans up orphaned `postmaster.pid` processes before `start()`, appends `pgdata/start.log` tail on startup errors, creates DB `dossier` if absent, and guarantees `postgresql.stop()` on shutdown. |
+| `sidecar.rs` | `ManagedSidecar`, `run_migrations()`, `spawn_server()`, `wait_for_health()`, `stop()` | Resolves bundled `resources/sidecar` (normalized without `\\?\`) or repo root (dev), runs `prisma migrate deploy` + `seed.mjs`, spawns `node server.js` with `HOSTNAME=127.0.0.1`, `PORT`, `DOSSIER_DESKTOP=1`, `DOSSIER_DATA_DIR`, `DOSSIER_DESKTOP_LAUNCH_TOKEN`, `DATABASE_URL`, polls `GET /api/health` with 200ms backoff up to 60s (accommodating cold Windows startups), and kills the child process cleanly on exit. |
+| `tray.rs` | `setup_tray()`, `show_main_window()` | Registers OS system tray icon with menu items: `Open Dossier`, separator, `Open Data Folder`, separator, `Quit Dossier`. Intercepts `WindowEvent::CloseRequested` to `window.hide()` only after `boot_ready == true` (otherwise runs clean shutdown so a failed splash screen is never trapped in the tray). |
+| `lib.rs` | `AppState`, `is_internal_url()`, `run()` | Sole creator of the `"main"` WebView window (`tauri.conf.json` keeps `app.windows = []` to avoid duplicate-label startup panics). Wires `tauri-plugin-single-instance`, `tauri-plugin-opener`, `tauri-plugin-log`, `on_navigation` interceptor (opens non-loopback `http(s)://` URLs like Google/GitHub OAuth & job postings in system browser), spawns async boot task, and executes ordered teardown (`sidecar.stop()` → `db.stop()`) on Quit. |
 
 ### 3.3 External Navigation Interception (`on_navigation`)
 
@@ -282,7 +356,7 @@ src-tauri/resources/sidecar/
     ├── prisma7.config.ts       # Prisma 7 config pointing to bundled migrations
     ├── prisma/                 # schema.prisma + all 35 migrations/
     ├── seed.mjs                # esbuild single-file bundle of prisma/seed.ts
-    └── node_modules/           # Minimal prisma CLI + dotenv for `migrate deploy`
+    └── node_modules/           # Minimal prisma CLI + dotenv + bundled fieldtheory CLI (`bin/ft.mjs`)
 ```
 
 ### Build Command Flow
@@ -292,8 +366,14 @@ src-tauri/resources/sidecar/
 2. npm run build                    # Produces .next/standalone + .next/static
 3. node scripts/prepare-desktop-sidecar.mjs
                                     # Stages server/, tools/, and portable node binary
-4. cargo tauri build                # Compiles Rust shell + bundles resources/sidecar -> .exe/.msi/.dmg
+                                    # Materializes Windows directory symlinks/junctions in
+                                    # .next/standalone/.next/node_modules/ (Turbopack hashed externals)
+                                    # and verifies zero symlinks remain before writing manifest.json
+4. cargo tauri build                # Compiles Rust shell (build.rs watches resources/sidecar/manifest.json)
+                                    # + bundles resources/sidecar -> .exe/.msi/.dmg
 ```
+
+> **Why explicit symlink materialization is required:** Next.js 16 Turbopack emits hashed external package symlinks (such as `@prisma/client-<hash>`) inside `.next/standalone/.next/node_modules/`. On Windows, Node's `cpSync(..., { dereference: true })` does not dereference directory junctions/symlinks, causing Tauri's resource copier to drop the target and crash at runtime with `Cannot find module '@prisma/client-<hash>/runtime/client'`. `materializeSymlinks()` resolves each symlink via `realpathSync`, replaces it with a real recursive copy, and runs a post-staging `findSymlinks()` assertion. `src-tauri/build.rs` emits `cargo:rerun-if-changed=resources/sidecar/manifest.json` so Cargo always re-syncs bundled resources after `desktop:prepare`.
 
 ---
 

@@ -72,7 +72,7 @@ export function JevSection({ initial }: { initial: JevSettingsView }) {
         <div>
           <h2 className="font-serif text-section">System 1 fast classifier (TypeSafe AI Jev)</h2>
           <p className="mt-0.5 text-meta text-muted">
-            Sub-second triage for Gmail &amp; Spam clutter, X Bookmarks categorization, and Chrome learning vs entertainment filtering — runs before your main LLM so you save tokens and classify faster.
+            Fast primary classifier for Gmail &amp; Spam emails (kind, usefulness, category, status suggestions), X Bookmarks, and Chrome learning history — classifies in ~150 ms so slow LLMs only run when drafting or extracting interview details.
           </p>
         </div>
         <span

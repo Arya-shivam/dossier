@@ -29,7 +29,17 @@ export async function GET(request: NextRequest): Promise<Response> {
 
   await startSession({ persistent: true });
 
-  const response = NextResponse.redirect(new URL("/", request.url));
+  // Next.js standalone rewrites `request.url` to `http://localhost:<port>/...`
+  // even when the browser connected via `127.0.0.1:<port>`. Redirecting to a
+  // different hostname drops the `dossier_session` cookie just set on 127.0.0.1,
+  // sending desktop users to `/login`. Preserve the exact loopback Host header.
+  const requestHost = request.headers.get("host")?.trim();
+  const isLoopbackHost = Boolean(requestHost && /^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/i.test(requestHost));
+  const redirectTarget = isLoopbackHost
+    ? new URL("/", `${request.nextUrl.protocol}//${requestHost}`)
+    : new URL("/", request.url);
+
+  const response = NextResponse.redirect(redirectTarget);
   response.headers.set("cache-control", "private, no-store");
   return response;
 }

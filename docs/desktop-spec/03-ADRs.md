@@ -14,6 +14,7 @@
 - [ADR-006: System Tray Daemon & In-Process Background Schedulers](#adr-006-system-tray-daemon--in-process-background-schedulers)
 - [ADR-007: OAuth & Public Multi-User Distribution Strategy](#adr-007-oauth--public-multi-user-distribution-strategy)
 - [ADR-008: Build, Distribution, Signing & AGPL-3.0 Compliance](#adr-008-build-distribution-signing--agpl-30-compliance)
+- [ADR-009: Integration Sync Resilience & Windows Desktop Runtime Hardening](#adr-009-integration-sync-resilience--windows-desktop-runtime-hardening)
 
 ---
 
@@ -197,7 +198,7 @@ Closing the main Dossier window (`[X]`) **hides the window to the OS System Tray
    - Rejected: Google caps unverified apps at 100 test users, displays a frightening "Google hasn't verified this app" screen, and bundling a Web client secret in a public binary violates OAuth security best practices.
 
 ### Decision & Rationale
-Open OAuth flows in the **system browser** returning to loopback `127.0.0.1:34821`, retain BYO OAuth credentials in Settings for v1, and plan IMAP/SMTP as the zero-audit mass-market upgrade.
+Open OAuth flows (both **Google** and **GitHub**) in the **system browser** returning to loopback `127.0.0.1:34821` (exempted in `src/proxy.ts` when `DOSSIER_DESKTOP=1` and verified via each route's 10-minute HS256 signed `state` JWT), retain BYO OAuth credentials in Settings for v1, and plan IMAP/SMTP as the zero-audit mass-market upgrade.
 
 ---
 
@@ -215,3 +216,47 @@ Open OAuth flows in the **system browser** returning to loopback `127.0.0.1:3482
 4. **AGPL-3.0-only Compliance:**
    - Include `LICENSE` in the installer resources and link the exact source git commit/tag in the About dialog & GitHub Release notes.
    - Ensure any modifications to the bundled Next.js app or `src-tauri/` shell remain publicly available under AGPL-3.0-only (and verify third-party crates/binaries like PostgreSQL License and MIT/Apache-2.0 crates are AGPL-3.0 compatible — all selected crates are MIT/Apache-2.0 and PostgreSQL uses the permissive PostgreSQL License).
+
+---
+
+## ADR-009: Integration Sync Resilience & Windows Desktop Runtime Hardening
+
+- **Status:** Accepted
+- **Context:** Live end-to-end testing of Dossier Desktop on Windows (`v1.9.2-desktop.1` → `v1.9.2-desktop.2`) surfaced two classes of real-world issues: (1) Windows/Tauri packaging & startup edge cases, and (2) external API sync failures across Gmail, GitHub, and Chrome Learning History.
+
+### Decisions & Rationale
+
+1. **Gmail Sync: Hourly Default + Structured `403` Rate-Limit Backoff + Bounded Batches + Safe Checkpointing**
+   - **Problem observed:** First-time Gmail sync fetched 212 full messages back-to-back without pacing or retry, triggering Gmail's per-user burst limit (`HTTP 403 userRateLimitExceeded`). `googleFetch` treated every `403` as an OAuth permission failure, threw away all 150+ already-fetched messages in memory, left `historyId = null`, and restarted from zero on the next run. Additionally, polling every 10 minutes wasted quota and battery.
+   - **Decision:**
+     - Default `gmailInterval` to **60 minutes (hourly)**.
+     - Parse Google's structured error JSON in `googleFetch`; retry transient `GET` rate limits (`429`, `403 userRateLimitExceeded` / `rateLimitExceeded`) up to 3 times with **exponential backoff + jitter**, while never blind-retrying `POST /messages/send` (no duplicate emails). Map exhausted quota errors to `GoogleError("quota")` rather than `"scope"`.
+     - Cap first-sync backfill (`newer_than:14d`, `max: 60` + `20` spam) and add `40ms` light pacing on batches > 10 messages (~125 units/s vs. Gmail's 250 units/s cap).
+     - **Persist progress safely:** Always upsert fetched emails to PostgreSQL before rethrowing mid-batch errors, and advance `historyId` *only* after a complete batch succeeds.
+     - **Jev-first System 1 Email Classification:** Instead of invoking slow System 2 generative LLMs (Codex/Ollama at ~5s/email) for routine email classification, make **TypeSafe AI Jev** the primary email classifier. Bundle 7 atomic questions (5 Nouls + companion Noul `has_specific_reply_kind` + 5-option `reply_kind` Choice) into a **single parallel request** per email with `mapConcurrent(..., 8)`, so an entire 60-email batch classifies in ~1–2 seconds with full `useful`, `category`, `kind`, `summary`, code-derived `suggestedStatus`, and `autoHandle`. Escalate to System 2 (`readReply`, still bounded by `MAX_DEEP_AI_READS = 15`) **only** when a linked Application reply is `INTERVIEW` or `QUESTION` (needing free-form `confirmedAt` timestamp / `questions[]` extraction), or as a fallback when no Jev key is configured. Also backfill up to `40` previously unclassified emails per sync pass so existing inbox backlogs clear immediately once Jev is enabled.
+
+2. **GitHub Sync: Multi-Account Attribution, Feature-Branch Discovery & Desktop OAuth Callback**
+   - **Problem observed:** Developers commonly push to company org repos using a work GitHub account (`@iamaryaHK`) while their local `git config user.email` resolves to their personal GitHub handle (`@Arya-shivam`). Because GitHub omits `payload.commits` on private/org `PushEvent`s and `syncGitHubWork` only checked `author.login === account.username` and ignored `CreateEvent` / open-PR commits, active org repos showed `0 commits`. Furthermore, `/api/github/callback` failed in Desktop mode because `src/proxy.ts` only exempted `/api/google/callback`.
+   - **Decision:**
+     - Discover branches from both `PushEvent` (`ref` + `head`) and `CreateEvent` (`ref_type === "branch"`), and fetch commits from open PRs authored by the account (`/pulls/{number}/commits`).
+     - Learn the developer's local git author login/email from commits they explicitly pushed (`PushEvent.payload.head`) or opened in PRs, plus match across all connected `GitHubAccount` usernames — capturing cross-account commits without misattributing teammates' commits.
+     - Mirror `/api/google/callback` in `src/proxy.ts` and `/api/github/callback/route.ts` for Desktop system-browser OAuth.
+
+3. **Chrome Learning History: Auto-Sync on Profile Switch**
+   - **Problem observed:** Choosing a different Chrome profile in `/learning` persisted `chromeHistoryPath` without refreshing the digest, making profile switching look broken until the user manually clicked **Sync Chrome History**.
+   - **Decision:** Immediately invoke `syncLearningHistoryAction({})` after saving a profile change.
+
+4. **Windows Desktop Runtime Hardening (5 Fixes)**
+   - Keep `tauri.conf.json` `app.windows = []` so `lib.rs` `setup()` is the sole `"main"` window creator (prevents duplicate-label panic) and gate hide-to-tray on `boot_ready` (so error splashes close cleanly).
+   - Strip Windows `\\?\` / `\\?\UNC\` verbatim path prefixes via `normalize_host_path()` before passing paths to Node.js/Prisma (prevents `EISDIR: lstat 'C:'`).
+   - Stop orphaned `postmaster.pid` processes before starting embedded PostgreSQL, raise PG startup timeout to `30s`, and surface `pgdata/start.log` tails on error.
+   - Materialize Windows directory symlinks/junctions in `.next/standalone/.next/node_modules/` during `prepare-desktop-sidecar.mjs`, watch `manifest.json` in `build.rs`, and raise sidecar health timeout to `60s`.
+   - Preserve the validated loopback `Host` header (`127.0.0.1:<port>`) on `/api/desktop/session` redirects so WebView2 never drops the host-scoped `dossier_session` cookie.
+
+5. **Bundled Field Theory CLI (`fieldtheory@1.3.22`) & Automatic Once-Daily Sync**
+   - **Problem observed:** X Bookmarks sync depended on users separately installing Node.js + running `npm i -g fieldtheory`, which breaks Dossier Desktop's zero-config `.exe`/`.dmg` promise (and on Windows PowerShell, `ft` collides with the built-in `Format-Table` alias). Without `--yes` and `--max-minutes`, an unattended CLI run could also block on interactive prompts or run indefinitely.
+   - **Decision:** Bundle pinned `fieldtheory@1.3.22` (MIT-licensed, pure JS/WASM `sql.js` with zero native addons) inside `resources/sidecar/tools/node_modules/fieldtheory/`, pass `DOSSIER_FIELDTHEORY_CLI` from `src-tauri/src/sidecar.rs`, execute `bin/ft.mjs` directly using Dossier's already-bundled portable `node(.exe)` with `["sync", "--no-media", "--yes", "--max-minutes", "3"]` (no shell spawning), and run it automatically once per day via `startNightlyBriefingSchedule()` (with morning catch-up if the PC was asleep at midnight).
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** Making Jev (System 1) the primary email classifier means routine emails get deterministic body-snippet summaries (`summarizeEmailForJev`) rather than LLM-rewritten prose summaries, in exchange for **~30× faster classification** (~1–2s for 60 emails vs. 5+ minutes with local LLMs) and near-zero token cost — while linked `INTERVIEW`/`QUESTION` replies still escalate to System 2 for free-form calendar timestamp (`confirmedAt`) and `questions[]` extraction. Capping initial Gmail sync to 60 messages / 14 days keeps first runs inside Gmail burst quotas, and bundling `fieldtheory@1.3.22` adds ~2–3 MB to the installer for zero-config daily X Bookmark sync.
+- **Revisit if:** Users explicitly ask for a multi-month historical Gmail backfill button (which should run as a resumable background `Job` with its own cursor rather than inside the synchronous inbox poll), or if a future `fieldtheory` release introduces native OS binaries requiring platform-specific build matrix handling.
