@@ -68,6 +68,7 @@ Read the specification in order from architectural overview to concrete module d
      - **ADR-011:** Default-All Gmail Sync with Self-Healing Backfill & Direct Base Resume PDF Import
      - **ADR-012:** Unified Sync Date/Range Selection & Categorized, Filterable Inbox UX
      - **ADR-013:** In-App Encrypted Monid API Key Storage (Replacing Env-Only Setup)
+     - **ADR-014:** Graceful Partial-Channel Monid Quotes & Profile/Resume Skill Keyword Fallback
      - **ADR-015:** Align Monid X Search (`anyapi /twitter.search`) to Cursorless `lynx` Single-Page Contract
 
 ---

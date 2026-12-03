@@ -6,19 +6,46 @@ import { z } from "zod";
 import { action, ActionError } from "@/lib/action";
 import { discoveredOpportunitySchema } from "@/lib/discovery";
 import { loadJobSearchConfig } from "@/lib/job-search/config";
+import { loadProfileJobKeywords } from "@/lib/job-search/profile-keywords-data";
 import { monidJobsInputSchema } from "@/lib/monid-job-search";
 import { quoteMonidJobs, searchMonidJobs } from "@/lib/monid-jobs";
 import { externalPostingInputSchema } from "@/lib/opportunities";
 import { saveDiscoveredOpportunity } from "@/lib/opportunities-data";
+import { applySecretChange, JOB_SOURCE_KEY } from "@/lib/secrets";
+import { loadSettings, saveSettings } from "@/lib/settings-data";
 
 const fields = externalPostingInputSchema.shape;
 
+/** Saves an encrypted Monid API key right from Find jobs. Never returns the key to the browser. */
+export const saveMonidApiKey = action(
+  z.object({
+    value: z.string().trim().min(1, "Paste your Monid API key first.").max(1000),
+  }),
+  async ({ value }, { toast }) => {
+    const current = await loadSettings();
+    await saveSettings({
+      monidKeyEnc: applySecretChange(JOB_SOURCE_KEY, current.monidKeyEnc, { action: "set", value }),
+    });
+    revalidatePath("/jobs");
+    revalidatePath("/settings");
+    toast("Saved Monid API key (encrypted).");
+    return { keyState: "set" as const };
+  },
+);
+
 /** Free inspection only. A daily estimate never schedules searches or spends credits. */
 export const getMonidQuote = action(
-  monidJobsInputSchema.extend({ runsPerDay: z.number().int().min(1).max(1000).default(5) }),
-  async ({ runsPerDay, ...input }) => {
-    const quote = await quoteMonidJobs(input);
-    return { ...quote, runsPerDay, dailyCostUsd: Number((quote.quotedCostUsd * runsPerDay).toFixed(8)) };
+  monidJobsInputSchema.extend({
+    query: z.string().trim().max(200).optional().default(""),
+    runsPerDay: z.number().int().min(1).max(1000).default(5),
+  }),
+  async ({ runsPerDay, query, ...rest }) => {
+    const resolvedQuery = query || (await loadProfileJobKeywords()).query;
+    if (!resolvedQuery) {
+      throw new ActionError("Enter keywords or add skills/a resume in your Profile first.");
+    }
+    const quote = await quoteMonidJobs({ ...rest, query: resolvedQuery });
+    return { ...quote, runsPerDay, dailyCostUsd: Number((quote.quotedCostUsd * runsPerDay).toFixed(8)), resolvedQuery };
   },
 );
 

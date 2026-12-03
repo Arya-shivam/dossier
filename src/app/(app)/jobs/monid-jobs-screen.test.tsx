@@ -6,12 +6,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DiscoveredOpportunity } from "@/lib/discovery";
 import type { MonidJobsSearch } from "@/lib/monid-job-search";
 
-import { getMonidQuote, runMonidSearch, saveMonidOpportunity } from "./monid-actions";
+import { getMonidQuote, runMonidSearch, saveMonidApiKey, saveMonidOpportunity } from "./monid-actions";
 import { MonidJobsScreen } from "./monid-jobs-screen";
 
 vi.mock("next/link", () => ({ default: ({ href, ...props }: ComponentProps<"a">) => <a href={href} {...props} /> }));
 vi.mock("@/components/toast", () => ({ toastResult: (result: unknown) => result }));
-vi.mock("./monid-actions", () => ({ getMonidQuote: vi.fn(), runMonidSearch: vi.fn(), saveMonidOpportunity: vi.fn() }));
+vi.mock("./monid-actions", () => ({ getMonidQuote: vi.fn(), runMonidSearch: vi.fn(), saveMonidApiKey: vi.fn(), saveMonidOpportunity: vi.fn() }));
 
 const opportunity: DiscoveredOpportunity = {
   source: "greenhouse", externalId: "https://boards.greenhouse.io/river/jobs/123",
@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.mocked(getMonidQuote).mockResolvedValue({ ok: true, data: {
     runs: [{ source: "x", quotedCostUsd: 0.0011 }, { source: "linkedin", quotedCostUsd: 0.011 }, { source: "indeed", quotedCostUsd: 0.00178 },
       ...(["careers", "greenhouse", "lever", "ashby", "job-portal"] as const).map((source) => ({ source, quotedCostUsd: 0.00015 }))],
-    quotedCostUsd: 0.01463, ready: true, runsPerDay: 5, dailyCostUsd: 0.07315,
+    quotedCostUsd: 0.01463, ready: true, runsPerDay: 5, dailyCostUsd: 0.07315, resolvedQuery: "backend engineer",
   } });
   vi.mocked(runMonidSearch).mockResolvedValue({ ok: true, data: searchResult() });
   vi.mocked(saveMonidOpportunity).mockResolvedValue({ ok: true, data: { postingId: "saved-role", dismissed: false } });
@@ -147,9 +147,9 @@ describe("Monid multi-source job review", () => {
     expect(screen.getByText("Provider rejected the request.")).toBeInTheDocument();
   });
 
-  it("blocks approval when any current channel quote is unavailable", async () => {
+  it("blocks approval when all current channel quotes are unavailable", async () => {
     vi.mocked(getMonidQuote).mockResolvedValue({ ok: true, data: {
-      runs: [{ source: "linkedin", quotedCostUsd: null, error: "Current price unavailable." }], quotedCostUsd: 0, ready: false, runsPerDay: 5, dailyCostUsd: 0,
+      runs: [{ source: "linkedin", quotedCostUsd: null, error: "Current price unavailable." }], quotedCostUsd: 0, ready: false, runsPerDay: 5, dailyCostUsd: 0, resolvedQuery: "engineer",
     } });
     const user = userEvent.setup();
     render(<MonidJobsScreen configured />);
@@ -161,9 +161,88 @@ describe("Monid multi-source job review", () => {
     expect(runMonidSearch).not.toHaveBeenCalled();
   });
 
-  it("keeps the setup explanation visible when the server is not configured", () => {
-    render(<MonidJobsScreen configured={false} />);
+  it("skips unavailable X and lets the user approve and search the remaining available channels", async () => {
+    vi.mocked(getMonidQuote).mockResolvedValue({
+      ok: true,
+      data: {
+        runs: [
+          { source: "x", quotedCostUsd: null, error: "Endpoint inputs changed on Monid. Skipped; no paid search started." },
+          { source: "linkedin", quotedCostUsd: 0.011 },
+          { source: "greenhouse", quotedCostUsd: 0.002 },
+        ],
+        quotedCostUsd: 0.013,
+        ready: true,
+        runsPerDay: 5,
+        dailyCostUsd: 0.065,
+        resolvedQuery: "engineer",
+      },
+    });
+    const user = userEvent.setup();
+    render(<MonidJobsScreen configured />);
+    await user.type(screen.getByRole("textbox", { name: "Keywords" }), "engineer");
+    await user.click(screen.getByRole("button", { name: "Get current price · free" }));
+
+    const approve = await screen.findByRole("button", { name: "Approve $0.013 USD and search 2 available channels" });
+    expect(approve).toBeEnabled();
+    expect(screen.getByText(/skipping X/)).toBeInTheDocument();
+
+    await user.click(approve);
+    await screen.findByRole("heading", { name: "Opportunities to review" });
+    expect(runMonidSearch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: "engineer",
+        sources: ["linkedin", "greenhouse"],
+        approvedQuoteUsd: 0.013,
+      }),
+    );
+  });
+
+  it("uses profile/resume skills automatically when Keywords is left blank", async () => {
+    vi.mocked(getMonidQuote).mockResolvedValue({
+      ok: true,
+      data: {
+        runs: [{ source: "greenhouse", quotedCostUsd: 0.002 }],
+        quotedCostUsd: 0.002,
+        ready: true,
+        runsPerDay: 5,
+        dailyCostUsd: 0.01,
+        resolvedQuery: "Backend Engineer TypeScript Node.js PostgreSQL",
+      },
+    });
+    const user = userEvent.setup();
+    render(
+      <MonidJobsScreen
+        configured
+        defaultKeywords="Backend Engineer TypeScript Node.js PostgreSQL"
+        defaultKeywordsSource="profile-skills"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Get current price · free" }));
+    expect(getMonidQuote).toHaveBeenCalledWith(
+      expect.objectContaining({ query: "Backend Engineer TypeScript Node.js PostgreSQL" }),
+    );
+    const approve = await screen.findByRole("button", { name: "Approve $0.002 USD and search" });
+    expect(screen.getByText(/Keywords from profile skills/)).toBeInTheDocument();
+    await user.click(approve);
+    await screen.findByRole("heading", { name: "Opportunities to review" });
+    expect(runMonidSearch).toHaveBeenCalledWith(
+      expect.objectContaining({ query: "Backend Engineer TypeScript Node.js PostgreSQL" }),
+    );
+  });
+
+  it("keeps the setup explanation visible when no key is configured and lets the user save a key inline", async () => {
+    vi.mocked(saveMonidApiKey).mockResolvedValue({ ok: true, data: { keyState: "set" } });
+    const user = userEvent.setup();
+    render(<MonidJobsScreen configured={false} keyState="none" />);
     expect(screen.getByRole("button", { name: "Get current price · free" })).toBeDisabled();
     expect(screen.getByRole("link", { name: "Open job search settings" })).toHaveAttribute("href", "/settings?section=jobs");
+
+    await user.type(screen.getByLabelText("Monid API key"), "monid_inline_key");
+    await user.click(screen.getByRole("button", { name: "Save API key" }));
+
+    expect(saveMonidApiKey).toHaveBeenCalledWith({ value: "monid_inline_key" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Get current price · free" })).toBeEnabled());
+    expect(screen.queryByRole("form", { name: "Add Monid API key" })).not.toBeInTheDocument();
   });
 });

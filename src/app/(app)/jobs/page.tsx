@@ -4,10 +4,10 @@ import { isAiUsable } from "@/lib/ai/config";
 import { handsOffToClaude } from "@/lib/connector/handoff";
 import { loadJobSearchConfig } from "@/lib/job-search/config";
 import { COUNTRIES } from "@/lib/job-search/countries";
-import { defaultSearch, latestRole, queryFromParams, viewFromParams } from "@/lib/job-search/search";
+import { loadProfileJobKeywords } from "@/lib/job-search/profile-keywords-data";
+import { defaultSearch, queryFromParams, viewFromParams } from "@/lib/job-search/search";
 import { countSearches, listSearches, loadSearch } from "@/lib/posting-searches";
 import { countPostings, listPostings } from "@/lib/postings";
-import { prisma } from "@/lib/prisma";
 import { userTimeZone } from "@/lib/time-zone";
 
 import { JobsScreen } from "./jobs-screen";
@@ -28,7 +28,17 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const view = viewFromParams(params);
   const typed = queryFromParams(params);
   const searchId = typeof params.search === "string" ? params.search : undefined;
-  if (config.monidSelected && view === "search" && !searchId) return <MonidJobsScreen configured={config.monid.keyState === "env"} />;
+  if (config.monidSelected && view === "search" && !searchId) {
+    const profileKeywords = await loadProfileJobKeywords();
+    return (
+      <MonidJobsScreen
+        configured={config.monid.keyState === "set" || config.monid.keyState === "env"}
+        keyState={config.monid.keyState}
+        defaultKeywords={profileKeywords.query}
+        defaultKeywordsSource={profileKeywords.source}
+      />
+    );
+  }
   const [timeZone, postingCounts, searches, scoreInClaude] = await Promise.all([
     userTimeZone(),
     countPostings(),
@@ -67,15 +77,11 @@ async function latestQuery() {
   return (await loadSearch())?.query ?? null;
 }
 
-/** The first search: the current or latest role, in the profile's city and country, prioritizing postings under 24h. */
+/** The first search: derived from profile/resume skills + role, city and country, prioritizing postings under 24h. */
 async function profileSearch() {
-  const [fields, experience] = await Promise.all([
-    prisma.profileField.findMany({ where: { key: { in: ["city", "country"] } } }),
-    prisma.experience.findMany({ select: { role: true, current: true, startYear: true, startMonth: true, endYear: true, endMonth: true } }),
-  ]);
-  const field = (key: string) => fields.find((entry) => entry.key === key)?.value ?? "";
+  const profile = await loadProfileJobKeywords();
   return {
-    ...defaultSearch({ role: latestRole(experience), city: field("city"), country: field("country") }),
+    ...defaultSearch({ role: profile.query, city: profile.city, country: profile.country }),
     postedWithin: "day" as const,
   };
 }

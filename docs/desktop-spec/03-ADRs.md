@@ -357,6 +357,29 @@ Open OAuth flows (both **Google** and **GitHub**) in the **system browser** retu
 
 ---
 
+## ADR-014: Graceful Partial-Channel Monid Quotes & Profile/Resume Skill Keyword Fallback
+
+- **Status:** Accepted
+- **Context:**
+  1. **Single-channel schema drift blocking all job search channels:** `inspectPlans()` previously required `runs.every(r => r.quotedCostUsd !== null)` for `quote.ready`. When upstream `anyapi /twitter.search` (**X**) failed endpoint schema/route verification, all 7 remaining healthy channels (LinkedIn, Indeed, Company careers, Greenhouse, Lever, Ashby, Job portal) were blocked from starting — and Settings → **Test connection** also failed.
+  2. **Blank-keyword search friction:** Users often want to search jobs matching their own skills right away without re-typing their stack every time, especially after already importing their resume or filling out their Profile.
+
+### Decisions & Rationale
+
+1. **Skip Unavailable Monid Channels Instead of Failing the Whole Batch**
+   - **Decision:** Keep strict per-channel `quotedPrice()` schema/route verification (never weakening cost or pagination safety on a drifted endpoint), but set `ready = availableRuns.length > 0 && quotedCostUsd <= MONID_MAX_BATCH_QUOTE_USD`. Surface the skipped channel clearly in the quote panel, send only verified available `sources` on approval, and skip any channel whose live re-check fails in `searchMonidJobs()` at `$0` cost without invoking `monid_run`.
+   - **Why:** Isolates upstream provider churn (e.g., X API route/schema changes) to that single channel while keeping LinkedIn, Indeed, and ATS/careers search immediately usable and maintaining the `$0.05` batch cap and explicit-approval invariants.
+
+2. **Deterministic Profile & Base Resume PDF Skill Fallback for Blank Keywords**
+   - **Decision:** Introduce pure `buildProfileJobKeywords()` + `extractSkillsFromResumeText()` and server loader `loadProfileJobKeywords()` that derive concise search keywords from `prisma.skill` (+ `latestRole` when present), falling back to reading the `Skills` section from `<DOSSIER_DATA_DIR>/base-resume.pdf` via `unpdf` if Profile skills are empty. Wire into both `MonidJobsScreen` / `getMonidQuote` and `profileSearch()`.
+   - **Why:** Works instantly at `$0` AI cost, supports both structured Profile users and users who imported a Base Resume PDF directly (ADR-011), and still shows the exact derived keywords in the quote box before any search runs.
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** Regex/heading-based skill extraction from raw PDF text is heuristic (works best on standard `Skills` / `Technical Skills` sections) and caps the combined query to 3–4 top skills so job-board queries stay high-recall instead of over-constrained.
+- **Revisit if:** Monid stabilizes a replacement X search endpoint/route (in which case we can update the `x` plan in `plansFor()`) or users want interactive skill-chip selection on `/jobs` to toggle individual profile skills into the query.
+
+---
+
 ## ADR-015: Align Monid X Search (`anyapi /twitter.search`) to Cursorless `lynx` Single-Page Contract
 
 - **Status:** Accepted

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpDown, Globe2, Loader2 } from "lucide-react";
+import { ArrowUpDown, Globe2, KeyRound, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useId, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 
@@ -11,10 +11,12 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import type { DiscoveredOpportunity, DiscoverySource } from "@/lib/discovery";
 import { matchesRecencyFilter, postedAgeInfo, sortPostingsByRecency, type RecencyFilter } from "@/lib/job-search/search";
+import type { ProfileKeywordSource } from "@/lib/job-search/profile-keywords";
+import { JOB_KEY_UNREADABLE, MONID_KEY_URL, type JobKeyState } from "@/lib/job-search/sources";
 import { MONID_CHANNELS, monidJobsInputSchema, type MonidJobSearchInput, type MonidJobsQuote, type MonidJobsSearch } from "@/lib/monid-job-search";
 import { suggestMonidRoles } from "@/lib/monid-x-posts";
 
-import { getMonidQuote, runMonidSearch, saveMonidOpportunity } from "./monid-actions";
+import { getMonidQuote, runMonidSearch, saveMonidApiKey, saveMonidOpportunity } from "./monid-actions";
 
 const destinationLabels = { form: "Application form", careers: "Application link", dm: "Direct message" } as const;
 const evidenceLabels = { post: "Original post", job: "Job listing", "search-result": "Indexed search snippet" } as const;
@@ -23,12 +25,26 @@ const sourceLabels: Record<DiscoverySource, string> = {
   greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", "job-portal": "Job portal",
 };
 const money = (amount: number) => `$${amount.toFixed(6).replace(/0+$/, "").replace(/\.$/, "")}`;
-type ReviewQuote = MonidJobsQuote & { dailyCostUsd: number; runsPerDay: number; input: MonidJobSearchInput };
+type ReviewQuote = MonidJobsQuote & { dailyCostUsd: number; runsPerDay: number; input: MonidJobSearchInput; usedProfileFallback?: boolean };
 const postKey = (post: DiscoveredOpportunity) => `${post.source}:${post.externalId}`;
 type MonidSortOrder = "recent" | "original";
 
 /** Evidence remains local to this review screen until a person explicitly saves a role. */
-export function MonidJobsScreen({ configured }: { configured: boolean }) {
+export function MonidJobsScreen({
+  configured,
+  keyState,
+  defaultKeywords,
+  defaultKeywordsSource,
+}: {
+  configured: boolean;
+  keyState?: JobKeyState;
+  defaultKeywords?: string;
+  defaultKeywordsSource?: ProfileKeywordSource;
+}) {
+  const [isConfigured, setIsConfigured] = useState(configured);
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [apiKeyError, setApiKeyError] = useState<string>();
+  const [savingKey, setSavingKey] = useState(false);
   const [query, setQuery] = useState("");
   const [location, setLocation] = useState("");
   const [country, setCountry] = useState("");
@@ -48,6 +64,7 @@ export function MonidJobsScreen({ configured }: { configured: boolean }) {
   const resultHeadingId = useId();
   const reviewKey = useRef(0);
   const now = useMemo(() => new Date(), [search?.reviewKey]);
+  const fallbackKeywords = defaultKeywords?.trim() ?? "";
 
   const invalidateQuote = () => {
     setQuote(null);
@@ -55,12 +72,48 @@ export function MonidJobsScreen({ configured }: { configured: boolean }) {
     setQueryError(undefined);
   };
 
+  const handleSaveApiKey = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (savingKey) return;
+    const trimmed = apiKeyInput.trim();
+    if (!trimmed) {
+      setApiKeyError("Paste your Monid API key first.");
+      return;
+    }
+    setApiKeyError(undefined);
+    setSavingKey(true);
+    try {
+      const result = toastResult(await saveMonidApiKey({ value: trimmed }));
+      if (!result.ok) {
+        setApiKeyError(result.error);
+        return;
+      }
+      setApiKeyInput("");
+      setIsConfigured(true);
+    } catch {
+      setApiKeyError("Couldn't save your Monid API key. Please try again.");
+    } finally {
+      setSavingKey(false);
+    }
+  };
+
   const submitQuote = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || !configured) return;
-    const parsed = monidJobsInputSchema.safeParse({ query, location: location || undefined, country: country || undefined, sources });
+    if (pending || !isConfigured) return;
+    const usedProfileFallback = !query.trim() && Boolean(fallbackKeywords);
+    const effectiveQuery = query.trim() || fallbackKeywords;
+    const parsed = monidJobsInputSchema.safeParse({
+      query: effectiveQuery,
+      location: location || undefined,
+      country: country || undefined,
+      sources,
+    });
     if (!parsed.success) {
-      setQueryError(parsed.error.issues[0]?.message ?? "Enter keywords and select at least one source.");
+      setQueryError(
+        !effectiveQuery
+          ? "Enter keywords or add skills/a resume in your Profile first."
+          : parsed.error.issues[0]?.message ?? "Enter keywords and select at least one source.",
+      );
       return;
     }
     const dailyRuns = Number(runsPerDay);
@@ -79,23 +132,38 @@ export function MonidJobsScreen({ configured }: { configured: boolean }) {
           setError(result.error);
           return;
         }
-        setQuote({ ...result.data, input: parsed.data });
+        const resolvedQuery = result.data.resolvedQuery || parsed.data.query;
+        setQuote({
+          ...result.data,
+          input: { ...parsed.data, query: resolvedQuery },
+          usedProfileFallback,
+        });
       } catch {
         setError("The free price request was interrupted. No paid search was requested.");
       }
     });
   };
 
+  const availableQuoteRuns = quote ? quote.runs.filter((run) => run.quotedCostUsd !== null) : [];
+  const unavailableQuoteRuns = quote ? quote.runs.filter((run) => run.quotedCostUsd === null) : [];
+  const canStartQuotedBatch = Boolean(quote?.ready && availableQuoteRuns.length > 0);
+
   const searchWithQuote = () => {
-    if (pending || !configured || !quote?.ready) return;
+    if (pending || !isConfigured || !quote || !canStartQuotedBatch) return;
     const approved = quote;
+    const availableSources = approved.runs.filter((run) => run.quotedCostUsd !== null).map((run) => run.source);
+    if (!availableSources.length) return;
     setOperation("search");
     setError(undefined);
     // Every paid search needs a fresh explicit approval, including after a partial failure.
     setQuote(null);
     startTransition(async () => {
       try {
-        const result = await runMonidSearch({ ...approved.input, approvedQuoteUsd: approved.quotedCostUsd });
+        const result = await runMonidSearch({
+          ...approved.input,
+          sources: availableSources,
+          approvedQuoteUsd: approved.quotedCostUsd,
+        });
         if (!result.ok) {
           setError(result.error);
           return;
@@ -143,6 +211,13 @@ export function MonidJobsScreen({ configured }: { configured: boolean }) {
     setMountedIds((current) => new Set([...current, ...next.map(postKey)]));
   };
 
+  const fallbackLabel =
+    defaultKeywordsSource === "resume-skills"
+      ? "resume skills"
+      : defaultKeywordsSource === "profile-skills"
+        ? "profile skills"
+        : "profile role";
+
   return (
     <>
       <PageHeader
@@ -152,18 +227,81 @@ export function MonidJobsScreen({ configured }: { configured: boolean }) {
       />
       <PageContainer>
         <section className="flex flex-col gap-6" aria-label="Monid job discovery">
+          {!isConfigured && (
+            <form
+              onSubmit={(event) => void handleSaveApiKey(event)}
+              noValidate
+              aria-label="Add Monid API key"
+              className="flex flex-col gap-3.5 rounded-card border border-line-card bg-card p-5"
+            >
+              <div className="flex items-start gap-2.5">
+                <KeyRound size={16} className="mt-0.5 shrink-0 text-ink" aria-hidden="true" />
+                <div className="flex flex-col gap-1">
+                  <h2 className="text-sm font-semibold text-ink">Add your Monid API key</h2>
+                  <p className="text-meta text-muted">
+                    Paste your key below to start searching right away — stored encrypted locally in Almanac. You can also manage or test it anytime in{" "}
+                    <Link href="/settings?section=jobs" className="underline underline-offset-2 hover:text-ink">
+                      Open job search settings
+                    </Link>
+                    .
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-end">
+                <Input
+                  label="Monid API key"
+                  type="password"
+                  autoComplete="off"
+                  value={apiKeyInput}
+                  onChange={(event) => {
+                    setApiKeyInput(event.target.value);
+                    if (apiKeyError) setApiKeyError(undefined);
+                  }}
+                  placeholder="Paste your Monid API key"
+                  error={apiKeyError ?? (keyState === "unreadable" ? JOB_KEY_UNREADABLE : undefined)}
+                  hint={
+                    <>
+                      Get a key from{" "}
+                      <a href={MONID_KEY_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink">
+                        monid.ai
+                      </a>
+                      .
+                    </>
+                  }
+                  className="flex-1"
+                />
+                <Button type="submit" disabled={savingKey || !apiKeyInput.trim()} className="min-h-10 sm:mb-6">
+                  {savingKey ? "Saving…" : "Save API key"}
+                </Button>
+              </div>
+            </form>
+          )}
+
           <form role="search" aria-label="Search jobs with Monid" noValidate onSubmit={submitQuote} className="flex flex-col gap-4 rounded-card border border-line-card bg-card p-5">
-            <fieldset disabled={!configured || pending} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <fieldset disabled={!isConfigured || pending} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <legend className="sr-only">Search terms</legend>
-              <Input label="Keywords" name="query" placeholder="Backend engineer, TypeScript, fintech" value={query}
-                onChange={(event) => { setQuery(event.target.value); invalidateQuote(); }} maxLength={200} required error={queryError}
-                hint="Only search keywords, location and country are sent. No profile or resume." className="sm:col-span-2" />
+              <Input
+                label="Keywords"
+                name="query"
+                placeholder={fallbackKeywords ? `Leave blank to use ${fallbackLabel}: ${fallbackKeywords}` : "Backend engineer, TypeScript, fintech"}
+                value={query}
+                onChange={(event) => { setQuery(event.target.value); invalidateQuote(); }}
+                maxLength={200}
+                required={!fallbackKeywords}
+                error={queryError}
+                hint={
+                  fallbackKeywords
+                    ? `Leave blank to use ${fallbackLabel} (“${fallbackKeywords}”). Only keywords, location and country are sent.`
+                    : "Only search keywords, location and country are sent. No profile or resume."
+                }
+                className="sm:col-span-2"
+              />
               <Input label="Location (optional)" name="location" value={location} maxLength={100}
                 onChange={(event) => { setLocation(event.target.value); invalidateQuote(); }} placeholder="Bengaluru or remote" />
               <Input label="Country (optional)" name="country" value={country} maxLength={2}
                 onChange={(event) => { setCountry(event.target.value); invalidateQuote(); }} placeholder="in, gb or us" hint="Two-letter code. Defaults to us when blank." />
             </fieldset>
-            <fieldset disabled={!configured || pending} className="flex flex-col gap-3 border-t border-line pt-4">
+            <fieldset disabled={!isConfigured || pending} className="flex flex-col gap-3 border-t border-line pt-4">
               <legend className="mb-1 text-sm font-semibold text-ink">Search channels · up to 10 results per selected channel</legend>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {MONID_CHANNELS.map((channel) => {
@@ -189,10 +327,10 @@ export function MonidJobsScreen({ configured }: { configured: boolean }) {
             </fieldset>
             <div className="flex flex-col items-start justify-between gap-3 border-t border-line pt-4 sm:flex-row sm:items-end">
               <Input label="Searches per day for cost estimate" name="runsPerDay" type="number" min={1} max={1000} step={1}
-                value={runsPerDay} disabled={!configured || pending}
+                value={runsPerDay} disabled={!isConfigured || pending}
                 onChange={(event) => { setRunsPerDay(event.target.value); invalidateQuote(); }}
                 hint="Planning only. Searches are manual; no daily schedule is created." />
-              <Button type="submit" variant="secondary" disabled={!configured || pending || !sources.length} className="min-h-11 sm:mb-6">
+              <Button type="submit" variant="secondary" disabled={!isConfigured || pending || !sources.length} className="min-h-11 sm:mb-6">
                 {pending && operation === "quote" ? (
                   <>
                     <Loader2 size={14} className="mr-1.5 animate-spin" />
@@ -205,13 +343,19 @@ export function MonidJobsScreen({ configured }: { configured: boolean }) {
             </div>
             <p className="text-meta text-muted">X, LinkedIn and Indeed use dedicated search providers. Company careers, Greenhouse, Lever, Ashby and other portals use indexed web search, not direct coverage of every employer. Results may be partial indexed snippets, not full descriptions or guaranteed open vacancies.</p>
             <p className="text-meta text-muted">The quote is checked again before spending and must not exceed your approval or $0.05 USD. Actual charges are shown separately; upstream billing can differ. No automatic paid retries or pagination. Saving creates an opportunity, never an application, email or submission.</p>
-            {!configured && <p className="text-sm font-medium text-ink">Monid is selected, but the server needs MONID_API_KEY before searching. <Link href="/settings?section=jobs" className="underline underline-offset-2 hover:text-primary-text">Open job search settings</Link>.</p>}
             {error && <p role="alert" className="text-sm font-medium text-error">{error}</p>}
           </form>
 
           {quote && (
             <section aria-label="Current Monid price" className="flex flex-col gap-3 rounded-card border border-line-card bg-card p-5">
-              <h2 className="text-card text-ink">Current price before search</h2>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-card text-ink">Current price before search</h2>
+                {quote.usedProfileFallback && (
+                  <span className="text-meta text-muted">
+                    Keywords from {fallbackLabel}: <strong className="text-ink">“{quote.input.query}”</strong>
+                  </span>
+                )}
+              </div>
               <ul className="grid grid-cols-1 gap-x-6 divide-y divide-line border-y border-line text-sm sm:grid-cols-2 sm:divide-y-0">
                 {quote.runs.map((run) => (
                   <li key={run.source} className="flex flex-wrap justify-between gap-x-4 gap-y-1 border-b border-line py-2 last:border-b-0">
@@ -221,9 +365,24 @@ export function MonidJobsScreen({ configured }: { configured: boolean }) {
                   </li>
                 ))}
               </ul>
-              <p className="text-sm text-ink">Quoted batch: <strong className="tabular-nums">{money(quote.quotedCostUsd)} USD</strong>{!quote.ready && " for available quotes only; this batch cannot start."}</p>
-              <p className="text-sm text-muted">Daily planning estimate at {quote.runsPerDay} searches/day: <strong className="text-ink tabular-nums">{money(quote.dailyCostUsd)} USD/day</strong>{!quote.ready && " (incomplete)"}. Prices can change; no automatic searches are scheduled.</p>
-              <Button disabled={!configured || pending || !quote.ready} onClick={searchWithQuote} className="min-h-11 self-start">Approve {money(quote.quotedCostUsd)} USD and search</Button>
+              <p className="text-sm text-ink">
+                Quoted batch: <strong className="tabular-nums">{money(quote.quotedCostUsd)} USD</strong>
+                {!canStartQuotedBatch
+                  ? " for available quotes only; this batch cannot start."
+                  : unavailableQuoteRuns.length > 0
+                    ? ` across ${availableQuoteRuns.length} available ${availableQuoteRuns.length === 1 ? "channel" : "channels"} (skipping ${unavailableQuoteRuns.map((run) => sourceLabels[run.source]).join(", ")}).`
+                    : ""}
+              </p>
+              <p className="text-sm text-muted">
+                Daily planning estimate at {quote.runsPerDay} searches/day:{" "}
+                <strong className="text-ink tabular-nums">{money(quote.dailyCostUsd)} USD/day</strong>
+                {!canStartQuotedBatch ? " (incomplete)" : unavailableQuoteRuns.length > 0 ? " (available channels only)" : ""}. Prices can change; no automatic searches are scheduled.
+              </p>
+              <Button disabled={!isConfigured || pending || !canStartQuotedBatch} onClick={searchWithQuote} className="min-h-11 self-start">
+                {unavailableQuoteRuns.length > 0 && canStartQuotedBatch
+                  ? `Approve ${money(quote.quotedCostUsd)} USD and search ${availableQuoteRuns.length} available ${availableQuoteRuns.length === 1 ? "channel" : "channels"}`
+                  : `Approve ${money(quote.quotedCostUsd)} USD and search`}
+              </Button>
             </section>
           )}
 
