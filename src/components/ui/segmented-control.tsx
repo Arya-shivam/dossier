@@ -49,9 +49,9 @@ export function SegmentedControl<T extends string>({
           key={option.value}
           value={option.value}
           className={cn(
-            "text-ink disabled:cursor-not-allowed disabled:text-muted data-[state=checked]:bg-card data-[state=checked]:shadow-raised",
+            "font-medium text-ink motion-safe:transition-[background-color,color,box-shadow] motion-safe:duration-200 disabled:cursor-not-allowed disabled:text-muted data-[state=checked]:bg-card data-[state=checked]:shadow-raised",
             size === "md"
-              ? "rounded-full px-3.5 py-[7px] text-control font-medium"
+              ? "rounded-full px-3.5 py-[7px] text-control"
               : "rounded-full px-3 py-1.5 text-meta",
           )}
         >

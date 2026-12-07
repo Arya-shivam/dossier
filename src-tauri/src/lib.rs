@@ -10,19 +10,31 @@
 //! embedded PostgreSQL, Next.js sidecar, and external OAuth/link handoff.
 
 mod config;
+mod control;
 mod db;
 mod sidecar;
 mod tray;
+mod updater;
+mod x_auth;
 
-use crate::config::init_runtime_paths;
+use crate::config::{generate_launch_token, init_runtime_paths};
+use crate::control::start_control_server;
 use crate::db::ManagedDatabase;
-use crate::sidecar::{resolve_sidecar_root, run_migrations_and_seed, ManagedSidecar};
+use crate::sidecar::{resolve_sidecar_root, run_migrations_and_seed, ControlBridgeEnv, ManagedSidecar};
 use crate::tray::{setup_tray, show_main_window};
+use crate::updater::UpdaterManager;
+use crate::x_auth::XAuthManager;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
+
+/// Initial delay after boot before running the quiet background update check.
+const INITIAL_UPDATE_CHECK_DELAY: Duration = Duration::from_secs(12);
+/// Interval between quiet background update checks while running in tray/window.
+const PERIODIC_UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
 
 /// Shared handle to managed background processes for ordered shutdown.
 struct ManagedRuntime {
@@ -48,8 +60,12 @@ pub fn run() {
             show_main_window(app);
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             let app_handle = app.handle().clone();
+            let current_version = app.package_info().version.to_string();
+            let updater = Arc::new(UpdaterManager::new(current_version));
+
             let data_dir = app
                 .path()
                 .app_data_dir()
@@ -96,21 +112,63 @@ pub fn run() {
                 }
             });
 
-            // Register System Tray icon & menu.
+            // Register System Tray icon & menu (including "Check for Updates…").
+            let tray_updater = Arc::clone(&updater);
+            let tray_ready = Arc::clone(&boot_ready);
             let quit_runtime = Arc::clone(&runtime);
             let quit_flag = Arc::clone(&shutting_down);
-            setup_tray(&app_handle, paths.data_dir.clone(), move |handle| {
-                trigger_clean_shutdown(handle, Arc::clone(&quit_runtime), Arc::clone(&quit_flag));
-            })?;
+            setup_tray(
+                &app_handle,
+                paths.data_dir.clone(),
+                move |handle| {
+                    show_main_window(&handle);
+                    if tray_ready.load(Ordering::SeqCst) {
+                        if let Some(window) = handle.get_webview_window("main") {
+                            let _ = window.eval(
+                                "window.dispatchEvent(new CustomEvent('almanac:open-update-dialog'));",
+                            );
+                        }
+                    }
+                    let u = Arc::clone(&tray_updater);
+                    let h = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = u.check_for_update(&h).await;
+                    });
+                },
+                move |handle| {
+                    trigger_clean_shutdown(handle, Arc::clone(&quit_runtime), Arc::clone(&quit_flag));
+                },
+            )?;
 
-            // Boot Embedded PostgreSQL -> Migrations -> Next.js sidecar off the UI thread.
+            // Boot Embedded PostgreSQL -> Control Bridge -> Migrations -> Next.js sidecar off the UI thread.
             let boot_handle = app_handle.clone();
             let boot_runtime = Arc::clone(&runtime);
+            let boot_shutting_down = Arc::clone(&shutting_down);
             let boot_ready_flag = Arc::clone(&boot_ready);
+            let boot_updater = Arc::clone(&updater);
             tauri::async_runtime::spawn(async move {
-                match boot_sequence(&boot_handle, boot_runtime, paths).await {
+                match boot_sequence(
+                    &boot_handle,
+                    Arc::clone(&boot_runtime),
+                    Arc::clone(&boot_shutting_down),
+                    Arc::clone(&boot_updater),
+                    paths,
+                )
+                .await
+                {
                     Ok(()) => {
                         boot_ready_flag.store(true, Ordering::SeqCst);
+                        // Spawn quiet periodic update checker so the Sidebar Update button
+                        // automatically highlights with a dot whenever a new release is pushed.
+                        let bg_handle = boot_handle.clone();
+                        let bg_updater = Arc::clone(&boot_updater);
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(INITIAL_UPDATE_CHECK_DELAY).await;
+                            loop {
+                                let _ = bg_updater.check_for_update(&bg_handle).await;
+                                tokio::time::sleep(PERIODIC_UPDATE_CHECK_INTERVAL).await;
+                            }
+                        });
                     }
                     Err(err) => {
                         report_splash_error(&boot_handle, &err);
@@ -128,6 +186,8 @@ pub fn run() {
 async fn boot_sequence<R: Runtime>(
     app: &AppHandle<R>,
     runtime: Arc<Mutex<ManagedRuntime>>,
+    shutting_down: Arc<AtomicBool>,
+    updater: Arc<UpdaterManager>,
     paths: config::RuntimePaths,
 ) -> Result<(), String> {
     update_splash_status(app, "Starting local PostgreSQL database…");
@@ -140,6 +200,31 @@ async fn boot_sequence<R: Runtime>(
         guard.app_port = paths.app_port;
     }
 
+    // Start the authenticated loopback control bridge so Next.js UI can query
+    // native updater status and trigger safe pre-install shutdowns (ADR-019).
+    let control_token = generate_launch_token()?;
+    let x_auth = Arc::new(XAuthManager::new());
+    let shutdown_runtime = Arc::clone(&runtime);
+    let shutdown_flag = Arc::clone(&shutting_down);
+    let control_port = start_control_server(
+        app.clone(),
+        updater,
+        x_auth,
+        control_token.clone(),
+        move || {
+            let rt = Arc::clone(&shutdown_runtime);
+            let flag = Arc::clone(&shutdown_flag);
+            async move {
+                stop_managed_runtime(rt, flag).await;
+            }
+        },
+    )
+    .await?;
+    let control_bridge = ControlBridgeEnv {
+        port: control_port,
+        token: control_token,
+    };
+
     let resource_dir = app.path().resource_dir().ok();
     let sidecar_root = resolve_sidecar_root(resource_dir)?;
 
@@ -151,7 +236,8 @@ async fn boot_sequence<R: Runtime>(
         .map_err(|e| format!("Migration task panicked: {e}"))??;
 
     update_splash_status(app, "Starting Almanac workspace server…");
-    let mut sidecar = ManagedSidecar::spawn(&sidecar_root, &paths, &database_url)?;
+    let mut sidecar =
+        ManagedSidecar::spawn(&sidecar_root, &paths, &database_url, Some(&control_bridge))?;
     sidecar.wait_until_healthy(paths.app_port).await?;
 
     {
@@ -174,7 +260,23 @@ async fn boot_sequence<R: Runtime>(
     Ok(())
 }
 
-/// Ordered graceful shutdown: stop Next.js sidecar first, then flush PostgreSQL WAL.
+/// Ordered graceful teardown: stops the Next.js sidecar first so bundled binaries
+/// are unlocked on Windows, then flushes PostgreSQL WAL (`pg_ctl stop -m fast`).
+async fn stop_managed_runtime(
+    runtime: Arc<Mutex<ManagedRuntime>>,
+    shutting_down: Arc<AtomicBool>,
+) {
+    shutting_down.store(true, Ordering::SeqCst);
+    let mut guard = runtime.lock().await;
+    if let Some(mut sidecar) = guard.sidecar.take() {
+        sidecar.stop();
+    }
+    if let Some(mut db) = guard.database.take() {
+        db.stop().await;
+    }
+}
+
+/// Ordered graceful shutdown + app exit invoked by Tray -> Quit or early splash close.
 fn trigger_clean_shutdown<R: Runtime>(
     app: AppHandle<R>,
     runtime: Arc<Mutex<ManagedRuntime>>,
@@ -184,14 +286,7 @@ fn trigger_clean_shutdown<R: Runtime>(
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let mut guard = runtime.lock().await;
-        if let Some(mut sidecar) = guard.sidecar.take() {
-            sidecar.stop();
-        }
-        if let Some(mut db) = guard.database.take() {
-            db.stop().await;
-        }
-        drop(guard);
+        stop_managed_runtime(runtime, shutting_down).await;
         app.exit(0);
     });
 }
@@ -276,6 +371,26 @@ mod unit_tests {
             "app.windows must be empty so setup() creates `main` once with on_navigation attached"
         );
     }
+
+    #[test]
+    fn tauri_conf_enables_updater_artifacts_and_pubkey() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).expect("valid tauri.conf.json");
+        assert_eq!(conf["bundle"]["createUpdaterArtifacts"], serde_json::json!(true));
+        let pubkey = conf["plugins"]["updater"]["pubkey"]
+            .as_str()
+            .expect("updater pubkey must be a string");
+        assert!(pubkey.len() > 40, "updater pubkey must be populated");
+        let endpoints = conf["plugins"]["updater"]["endpoints"]
+            .as_array()
+            .expect("updater endpoints must be an array");
+        assert!(
+            endpoints
+                .iter()
+                .any(|e| e.as_str().unwrap_or_default().contains("Arya-shivam/dossier/releases/latest/download/latest.json")),
+            "updater endpoints must point to Arya-shivam/dossier latest.json"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -314,8 +429,8 @@ mod e2e_smoke_tests {
 
         run_migrations_and_seed(&sidecar_root, &db_url).expect("migrations + seed should succeed");
 
-        let mut sidecar =
-            ManagedSidecar::spawn(&sidecar_root, &paths, &db_url).expect("sidecar should spawn");
+        let mut sidecar = ManagedSidecar::spawn(&sidecar_root, &paths, &db_url, None)
+            .expect("sidecar should spawn");
 
         let outcome: Result<(), String> = async {
             sidecar.wait_until_healthy(paths.app_port).await?;

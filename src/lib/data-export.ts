@@ -73,6 +73,8 @@ export const INSTALL_SETTINGS: readonly string[] = [
   "githubClientSecretEnc",
   "chromeHistoryPath",
   "fieldTheoryPath",
+  "xCookieCt0Enc",
+  "xCookieAuthTokenEnc",
   "nightlyLastRunDay",
   "nightlyLastRunAt",
   "nightlyLastProblem",

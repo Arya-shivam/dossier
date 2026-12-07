@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 
-import { PageHeader } from "@/components/page-header";
+import { PageContainer, PageHeader } from "@/components/page-header";
 import { SyncRangePicker } from "@/components/sync-range-picker";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
@@ -64,7 +64,9 @@ export function LearningScreen({
   selectedChromePath,
   goals,
   resources,
+  overview,
 }: {
+  overview?: ReactNode;
   digest: LearningDigestView | null;
   chromeProfiles: ChromeProfileInfo[];
   selectedChromePath: string;
@@ -162,45 +164,45 @@ export function LearningScreen({
   const knownProfile = chromeProfiles.some((p) => p.historyPath.toLowerCase() === profilePath.toLowerCase());
 
   return (
-    <>
-      <PageHeader
-        title="Learning"
-        description={`${goals.filter((g) => !g.done).length} open goals${digest ? ` · ${digest.youtube.length} study videos and ${digest.vaultPages.length} vault pages, ${digest.day}` : ""}`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {chromeProfiles.length > 0 && (
-              <Select
-                aria-label="Chrome profile to sync"
-                className="w-[240px]"
-                value={knownProfile ? chromeProfiles.find((p) => p.historyPath.toLowerCase() === profilePath.toLowerCase())!.historyPath : profilePath}
-                disabled={busy}
-                onChange={(e) => selectProfile(e.target.value)}
-              >
-                {chromeProfiles.map((p) => (
-                  <option key={p.dir} value={p.historyPath}>
-                    {p.label}
-                  </option>
-                ))}
-                {!knownProfile && profilePath && <option value={profilePath}>Custom: {profilePath}</option>}
-              </Select>
-            )}
-            <SyncRangePicker
-              value={syncRange}
-              onChange={setSyncRange}
+    <PageHeader
+      title="Learning"
+      description={`${goals.filter((g) => !g.done).length} open goals${digest ? ` · ${digest.youtube.length} study videos and ${digest.vaultPages.length} vault pages, ${digest.day}` : ""}`}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {chromeProfiles.length > 0 && (
+            <Select
+              aria-label="Chrome profile to sync"
+              className="w-[240px]"
+              value={knownProfile ? chromeProfiles.find((p) => p.historyPath.toLowerCase() === profilePath.toLowerCase())!.historyPath : profilePath}
               disabled={busy}
-              ariaLabel="Chrome learning sync range"
-            />
-            <Link href="/settings?section=github" className={buttonClassName("secondary", "md")}>
-              Chrome path
-            </Link>
-            <Button variant="primary" onClick={syncNow} disabled={busy}>
-              {busy ? "Syncing…" : "Sync Chrome history now"}
-            </Button>
-          </div>
-        }
-      />
+              onChange={(e) => selectProfile(e.target.value)}
+            >
+              {chromeProfiles.map((p) => (
+                <option key={p.dir} value={p.historyPath}>
+                  {p.label}
+                </option>
+              ))}
+              {!knownProfile && profilePath && <option value={profilePath}>Custom: {profilePath}</option>}
+            </Select>
+          )}
+          <SyncRangePicker
+            value={syncRange}
+            onChange={setSyncRange}
+            disabled={busy}
+            ariaLabel="Chrome learning sync range"
+          />
+          <Link href="/settings?section=github" className={buttonClassName("secondary", "md")}>
+            Chrome path
+          </Link>
+          <Button variant="primary" onClick={syncNow} disabled={busy}>
+            {busy ? "Syncing…" : "Sync Chrome history now"}
+          </Button>
+        </div>
+      }
+    >
+      {overview}
 
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-6 pb-16 sm:px-8 lg:px-10">
+      <PageContainer>
         {/* AI Study Summary Card */}
         <Card className="flex flex-col gap-4">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -469,7 +471,7 @@ export function LearningScreen({
             )}
           </Card>
         </div>
-      </div>
-    </>
+      </PageContainer>
+    </PageHeader>
   );
 }

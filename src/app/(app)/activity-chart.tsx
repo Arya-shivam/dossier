@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 
 import { formatShortDate } from "@/lib/dates";
 import type { WeekActivity } from "@/lib/dashboard";
@@ -67,11 +67,17 @@ export function ActivityChart({ weeks }: { weeks: WeekActivity[] }) {
                     onPointerLeave={() => setHovered((current) => (current === index ? null : current))}
                     className="relative flex h-full flex-1 items-end justify-center gap-[2px] px-[1px]"
                   >
-                    {SERIES.map((series) => (
+                    {SERIES.map((series, seriesIndex) => (
                       <span
                         key={series.key}
-                        className={`w-full max-w-[10px] rounded-t-[4px] ${series.swatch} ${hovered !== null && hovered !== index ? "opacity-50" : ""}`}
-                        style={{ height: `${(week[series.key] / max) * 100}%`, minHeight: week[series.key] > 0 ? 2 : 0 }}
+                        className={`almanac-bar-rise w-full max-w-[10px] rounded-t-[4px] motion-safe:transition-opacity ${series.swatch} ${hovered !== null && hovered !== index ? "opacity-50" : ""}`}
+                        style={
+                          {
+                            height: `${(week[series.key] / max) * 100}%`,
+                            minHeight: week[series.key] > 0 ? 2 : 0,
+                            "--stagger": `${index * 28 + seriesIndex * 40}ms`,
+                          } as CSSProperties
+                        }
                       />
                     ))}
                     {hovered === index && (

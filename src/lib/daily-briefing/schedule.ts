@@ -65,9 +65,13 @@ export async function runNightlyBriefingNow(range?: SyncRangeInput): Promise<Nig
       syncXBookmarks({ runCli: true, range }).catch((error) => {
         logServerError("nightly bookmarks sync", error);
         problems.push(`X Bookmarks: ${error instanceof Error ? error.message : "sync failed"}`);
-        return { cliRan: false, imported: 0, classified: 0, totalUnread: 0, pathUsed: "" };
+        return { cliRan: false, cliWarning: undefined, error: undefined, imported: 0, classified: 0, totalUnread: 0, pathUsed: "" };
       }),
     ]);
+
+    if (bookmarks.error || bookmarks.cliWarning) {
+      problems.push(`X Bookmarks: ${bookmarks.error ?? bookmarks.cliWarning}`);
+    }
 
     await refreshEmailDigest(range).catch((error) => {
       logServerError("nightly email digest", error);

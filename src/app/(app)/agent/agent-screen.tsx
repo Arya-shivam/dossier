@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 
-import { PageHeader } from "@/components/page-header";
+import { PageContainer, PageHeader } from "@/components/page-header";
 import { ScoreBadge } from "@/components/score-badge";
 import { linksAttribution, SourceAttribution } from "@/components/source-attribution";
 import { toast, toastResult } from "@/components/toast";
@@ -90,17 +90,16 @@ export function AgentScreen({ view }: { view: AgentView }) {
   const empty = drafts.length === 0 && scored.length === 0;
 
   return (
-    <>
-      <PageHeader
-        title="Job agent"
-        description="Once a day it searches for new postings, scores them against your profile, and keeps the best here for you. Drafts wait for your review, and nothing is ever sent."
-        actions={
-          <Button aria-disabled={running || pending || undefined} onClick={() => !running && !pending && runNow()}>
-            {running ? "Running…" : "Run now"}
-          </Button>
-        }
-      />
-      <div className="flex flex-col gap-8 px-10 max-sm:px-4 pb-20">
+    <PageHeader
+      title="Job agent"
+      description="Once a day it searches for new postings, scores them against your profile, and keeps the best here for you. Drafts wait for your review, and nothing is ever sent."
+      actions={
+        <Button aria-disabled={running || pending || undefined} onClick={() => !running && !pending && runNow()}>
+          {running ? "Running…" : "Run now"}
+        </Button>
+      }
+    >
+      <PageContainer className="gap-7">
         <Notices view={view} />
 
         <Card padding="none" className="px-7 py-2">
@@ -191,7 +190,7 @@ export function AgentScreen({ view }: { view: AgentView }) {
             </div>
           )}
         </Section>
-      </div>
+      </PageContainer>
 
       <ConfirmDialog
         open={confirming !== null}
@@ -204,7 +203,7 @@ export function AgentScreen({ view }: { view: AgentView }) {
           setConfirming(null);
         }}
       />
-    </>
+    </PageHeader>
   );
 }
 

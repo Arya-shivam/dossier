@@ -61,30 +61,48 @@ jobs:
       - name: Stage desktop sidecar bundle
         run: node scripts/prepare-desktop-sidecar.mjs
 
+      - name: Determine updater signing arguments
+        id: signing
+        shell: bash
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" = "true" ]; then
+            echo "extra_args=" >> "$GITHUB_OUTPUT"
+            echo "include_updater_json=true" >> "$GITHUB_OUTPUT"
+          else
+            echo 'extra_args=--config {"bundle":{"createUpdaterArtifacts":false}}' >> "$GITHUB_OUTPUT"
+            echo "include_updater_json=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Tauri installers & attach to GitHub Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Optional: add TAURI_SIGNING_PRIVATE_KEY / Apple & Windows signing secrets
-          # when upgrading from unsigned community beta to signed production releases (ADR-008).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: .
           tagName: ${{ github.ref_name }}
-          releaseName: "Dossier Desktop ${{ github.ref_name }}"
+          releaseName: "Almanac Desktop ${{ github.ref_name }}"
           releaseBody: |
-            Local-first Dossier Desktop installers (Tauri v2 + Embedded PostgreSQL).
+            Local-first Almanac Desktop installers (Tauri v2 + Embedded PostgreSQL).
             No Docker, no `.env`, and $0/month server setup required.
 
-            ### Downloads
+            ### Auto-Update
+            Already installed Almanac? Click the highlighted **Update available** button in the sidebar (or **Tray → Check for Updates…**) to upgrade in place while keeping all local data intact.
+
+            ### Fresh Downloads
             - **Windows (x64)**: Download the `x64-setup.exe` (NSIS) or `x64_en-US.msi` installer.
             - **macOS (Apple Silicon M1–M4)**: Download the `aarch64.dmg`.
             - **macOS (Intel)**: Download the `x64.dmg`.
 
-            ### First-Launch Note (Unsigned Beta)
+            ### First-Launch Note (Unsigned OS Binary)
             - **Windows SmartScreen**: Click **More info → Run anyway** on first launch.
-            - **macOS Gatekeeper**: Right-click **Dossier.app → Open** (or allow in *System Settings → Privacy & Security*).
+            - **macOS Gatekeeper**: Right-click **Almanac.app → Open** (or allow in *System Settings → Privacy & Security*).
 
             Licensed under `AGPL-3.0-only`. Source code matches this release tag.
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
-          args: ${{ matrix.args }}
+          includeUpdaterJson: ${{ steps.signing.outputs.include_updater_json == 'true' }}
+          args: ${{ matrix.args }} ${{ steps.signing.outputs.extra_args }}

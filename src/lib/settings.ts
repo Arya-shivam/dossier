@@ -249,6 +249,9 @@ export const settingsSchema = z.object({
   // Local paths (optional overrides for Chrome History SQLite & Field Theory JSONL).
   chromeHistoryPath: z.string().nullable().catch(null),
   fieldTheoryPath: z.string().nullable().catch(null),
+  // Optional encrypted X session cookies for Field Theory bookmark sync (bypasses Chrome cookie lock / App-Bound Encryption on Windows).
+  xCookieCt0Enc: z.string().nullable().catch(null),
+  xCookieAuthTokenEnc: z.string().nullable().catch(null),
   // Spam rescue pass during Gmail sync (scans recent spam for job/cold replies).
   gmailCheckSpam: flag(true),
   // Base resume source: profile-built themed resume or an imported local PDF file in DOSSIER_DATA_DIR.

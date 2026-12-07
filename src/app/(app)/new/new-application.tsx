@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { PageHeader } from "@/components/page-header";
+import { PageContainer, PageHeader } from "@/components/page-header";
 import { toast, toastResult } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -340,135 +340,136 @@ export function NewApplication({ aiReady, writeInClaude = false, samplePosting, 
   };
 
   return (
-    <>
-      <PageHeader
-        title="New application"
-        description="Paste a job posting. I'll pull out the details, check it against your profile, and draft a tailored resume and cover letter."
-      />
-      <div className="flex max-w-[816px] flex-col gap-6 px-10 max-sm:px-4 pb-20">
-        <Stepper
-          steps={STEPS}
-          current={draft.step === "creating" ? 2 : draft.step === "review" ? 1 : 0}
-          aria-label="New application steps"
-        />
+    <PageHeader
+      title="New application"
+      description="Paste a job posting. I'll pull out the details, check it against your profile, and draft a tailored resume and cover letter."
+    >
+      <PageContainer>
+        <div className="flex w-full max-w-[816px] flex-col gap-6">
+          <Stepper
+            steps={STEPS}
+            current={draft.step === "creating" ? 2 : draft.step === "review" ? 1 : 0}
+            aria-label="New application steps"
+          />
 
-        <div ref={stepArea} className="contents">
-          {draft.step === "paste" && (
-            <>
-              {writeInClaude ? (
-                <p role="note" className="rounded-card border border-line-card bg-card px-4 py-3 text-meta text-muted">
-                  Almanac has no AI model of its own, so Claude writes this one: <strong className="text-ink">Write it with Claude</strong> opens a
-                  chat in Claude that uses your Claude plan and the Almanac connector, and saves the resume and cover letter here as a Draft. To
-                  have Almanac write it instead,{" "}
-                  <Link href="/settings?section=ai" className="font-medium text-ink underline underline-offset-2">
-                    choose a model in Settings → AI provider
-                  </Link>
-                  .
-                </p>
-              ) : !aiReady && (
-                <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
-                  No AI provider is set up yet, so nothing can read the posting.{" "}
-                  <Link href="/settings?section=ai" className="font-medium text-warning underline underline-offset-2">
-                    Choose one in Settings → AI provider
-                  </Link>
-                </p>
-              )}
-              <Card className="flex flex-col gap-5">
-                <Textarea
-                  label="Job posting"
-                  rows={14}
-                  placeholder="Paste the full posting here: title, company, requirements, the lot."
-                  value={draft.posting}
-                  onChange={(event) => update({ posting: event.target.value })}
-                />
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-end gap-3">
-                    <Input
-                      className="flex-1"
-                      label={
-                        <>
-                          Link to the posting <span className="text-muted">(optional, saved with the application)</span>
-                        </>
-                      }
-                      type="url"
-                      inputMode="url"
-                      placeholder="https://"
-                      value={draft.postingUrl}
-                      onChange={(event) => update({ postingUrl: event.target.value })}
-                    />
-                    <Button
-                      variant="secondary"
-                      className="mb-px"
-                      aria-disabled={fetching || undefined}
-                      onClick={() => void (fetching ? undefined : fetchFromLink())}
-                    >
-                      {fetching ? "Fetching…" : "Fetch"}
-                    </Button>
-                  </div>
-                  <p className="text-meta text-muted">
-                    Fetch asks the job site for the page from your server, so it needs internet access. Check what it brings before reading it.
+          <div ref={stepArea} className="contents">
+            {draft.step === "paste" && (
+              <>
+                {writeInClaude ? (
+                  <p role="note" className="rounded-card border border-line-card bg-card px-4 py-3 text-meta text-muted">
+                    Almanac has no AI model of its own, so Claude writes this one: <strong className="text-ink">Write it with Claude</strong> opens a
+                    chat in Claude that uses your Claude plan and the Almanac connector, and saves the resume and cover letter here as a Draft. To
+                    have Almanac write it instead,{" "}
+                    <Link href="/settings?section=ai" className="font-medium text-ink underline underline-offset-2">
+                      choose a model in Settings → AI provider
+                    </Link>
+                    .
                   </p>
-                </div>
-              </Card>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                {samplePosting ? (
-                  <Button variant="text" className="underline underline-offset-[3px]" onClick={() => update({ posting: samplePosting })}>
-                    Use a sample posting
-                  </Button>
-                ) : (
-                  <span />
+                ) : !aiReady && (
+                  <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
+                    No AI provider is set up yet, so nothing can read the posting.{" "}
+                    <Link href="/settings?section=ai" className="font-medium text-warning underline underline-offset-2">
+                      Choose one in Settings → AI provider
+                    </Link>
+                  </p>
                 )}
-                <Button
-                  aria-disabled={!draft.posting.trim() || starting || undefined}
-                  onClick={() => void (starting ? undefined : writeInClaude ? writeWithClaude() : read())}
-                >
-                  {writeInClaude ? "Write it with Claude →" : "Read the posting →"}
-                </Button>
-              </div>
-            </>
-          )}
+                <Card className="flex flex-col gap-5">
+                  <Textarea
+                    label="Job posting"
+                    rows={14}
+                    placeholder="Paste the full posting here: title, company, requirements, the lot."
+                    value={draft.posting}
+                    onChange={(event) => update({ posting: event.target.value })}
+                  />
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-end gap-3">
+                      <Input
+                        className="flex-1"
+                        label={
+                          <>
+                            Link to the posting <span className="text-muted">(optional, saved with the application)</span>
+                          </>
+                        }
+                        type="url"
+                        inputMode="url"
+                        placeholder="https://"
+                        value={draft.postingUrl}
+                        onChange={(event) => update({ postingUrl: event.target.value })}
+                      />
+                      <Button
+                        variant="secondary"
+                        className="mb-px"
+                        aria-disabled={fetching || undefined}
+                        onClick={() => void (fetching ? undefined : fetchFromLink())}
+                      >
+                        {fetching ? "Fetching…" : "Fetch"}
+                      </Button>
+                    </div>
+                    <p className="text-meta text-muted">
+                      Fetch asks the job site for the page from your server, so it needs internet access. Check what it brings before reading it.
+                    </p>
+                  </div>
+                </Card>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {samplePosting ? (
+                    <Button variant="text" className="underline underline-offset-[3px]" onClick={() => update({ posting: samplePosting })}>
+                      Use a sample posting
+                    </Button>
+                  ) : (
+                    <span />
+                  )}
+                  <Button
+                    aria-disabled={!draft.posting.trim() || starting || undefined}
+                    onClick={() => void (starting ? undefined : writeInClaude ? writeWithClaude() : read())}
+                  >
+                    {writeInClaude ? "Write it with Claude →" : "Read the posting →"}
+                  </Button>
+                </div>
+              </>
+            )}
 
-          {draft.step === "reading" && (
-            <JobProgress
-              title="Reading the posting…"
-              steps={READ_POSTING_STEPS}
-              current={jobStep(READ_POSTING_STEPS, readJob)}
-              error={readJob?.status === "FAILED" ? readJob.error : null}
-              onRetry={() => void retryReading()}
-              onBack={() => update({ step: "paste" })}
-            />
-          )}
+            {draft.step === "reading" && (
+              <JobProgress
+                title="Reading the posting…"
+                steps={READ_POSTING_STEPS}
+                current={jobStep(READ_POSTING_STEPS, readJob)}
+                error={readJob?.status === "FAILED" ? readJob.error : null}
+                onRetry={() => void retryReading()}
+                onBack={() => update({ step: "paste" })}
+              />
+            )}
 
-          {draft.step === "review" && draft.read && (
-            <>
-              <DetailsCard details={draft.details} onChange={(details) => update({ details })} />
-              <MatchCard match={draft.read.match} requirements={draft.read.extracted.requirements} onAddSkill={(index, skill) => void addToProfile(index, skill)} />
-              <TailoringCard tone={draft.tone} note={draft.note} onTone={(tone) => update({ tone })} onNote={(note) => update({ note })} />
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <Button variant="text" onClick={() => update({ step: "paste" })}>
-                  ← Back to the posting
-                </Button>
-                <Button aria-disabled={starting || undefined} onClick={() => void create()}>
-                  Create application →
-                </Button>
-              </div>
-            </>
-          )}
+            {draft.step === "review" && draft.read && (
+              <>
+                <DetailsCard details={draft.details} onChange={(details) => update({ details })} />
+                <MatchCard match={draft.read.match} requirements={draft.read.extracted.requirements} onAddSkill={(index, skill) => void addToProfile(index, skill)} />
+                <TailoringCard tone={draft.tone} note={draft.note} onTone={(tone) => update({ tone })} onNote={(note) => update({ note })} />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <Button variant="text" onClick={() => update({ step: "paste" })}>
+                    ← Back to the posting
+                  </Button>
+                  <Button aria-disabled={starting || undefined} onClick={() => void create()}>
+                    Create application →
+                  </Button>
+                </div>
+              </>
+            )}
 
-          {draft.step === "creating" && (
-            <JobProgress
-              title="Putting your application together…"
-              steps={WRITE_DOCUMENTS_STEPS}
-              // "Saving the application" is the last step, once the documents are written.
-              current={writeJob?.status === "DONE" ? 2 : jobStep(WRITE_DOCUMENTS_STEPS, writeJob)}
-              error={writeJob?.status === "FAILED" ? writeJob.error : saveError}
-              onRetry={() => void retryCreating()}
-              onBack={() => update({ step: "review" })}
-              backLabel="← Back to the details"
-            />
-          )}
+            {draft.step === "creating" && (
+              <JobProgress
+                title="Putting your application together…"
+                steps={WRITE_DOCUMENTS_STEPS}
+                // "Saving the application" is the last step, once the documents are written.
+                current={writeJob?.status === "DONE" ? 2 : jobStep(WRITE_DOCUMENTS_STEPS, writeJob)}
+                error={writeJob?.status === "FAILED" ? writeJob.error : saveError}
+                onRetry={() => void retryCreating()}
+                onBack={() => update({ step: "review" })}
+                backLabel="← Back to the details"
+              />
+            )}
+          </div>
         </div>
-      </div>
-    </>
+      </PageContainer>
+    </PageHeader>
   );
 }

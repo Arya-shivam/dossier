@@ -49,7 +49,7 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 function Panel({ title, facts, href, children }: { title: string; facts: string; href: string; children: ReactNode }) {
   const id = `panel-${title.toLowerCase()}`;
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col border border-line-card bg-card p-5">
+    <section aria-labelledby={id} className="flex min-w-0 flex-col rounded-card border border-line-card bg-card p-5">
       <div className="flex items-baseline justify-between gap-3 pb-3">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
           <h2 id={id} className="text-card text-ink">
@@ -112,8 +112,9 @@ export function BriefingPanels({ data }: { data: MorningBriefingData }) {
   ];
 
   return (
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-      <Panel title="Work" facts={plural(work.accountCount, "GitHub account")} href="/work">
+    <div className="@container">
+      <div className="grid grid-cols-1 items-stretch gap-4 @min-[620px]:grid-cols-2">
+        <Panel title="Work" facts={plural(work.accountCount, "GitHub account")} href="/work">
         {work.accountCount === 0 ? (
           <Empty href="/settings?section=github" action="Connect GitHub">
             No GitHub account connected.
@@ -278,6 +279,7 @@ export function BriefingPanels({ data }: { data: MorningBriefingData }) {
           </ul>
         )}
       </Panel>
+      </div>
     </div>
   );
 }

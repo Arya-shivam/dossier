@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronUp, CircleDot, GitCommitHorizontal, GitPullRequest } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 
 import { PageContainer, PageHeader } from "@/components/page-header";
 import { SyncRangePicker } from "@/components/sync-range-picker";
@@ -43,7 +43,7 @@ type WorkDigestView = {
 
 type AreaFilter = "split" | "office" | "personal";
 
-export function WorkScreen({ accounts, digest }: { accounts: AccountView[]; digest: WorkDigestView | null }) {
+export function WorkScreen({ accounts, digest, overview }: { accounts: AccountView[]; digest: WorkDigestView | null; overview?: ReactNode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialArea = searchParams.get("area");
@@ -92,29 +92,29 @@ export function WorkScreen({ accounts, digest }: { accounts: AccountView[]; dige
     setExpandedRepos((prev) => ({ ...prev, [key]: !prev[key] }));
 
   return (
-    <>
-      <PageHeader
-        title="Work"
-        description={digest ? `${digest.officeCommits} office and ${digest.personalCommits} personal commits · ${digest.openPrs} open PRs · ${digest.openIssues} open issues` : "Office and personal GitHub activity, side by side."}
-        actions={
-          accounts.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <SyncRangePicker
-                value={syncRange}
-                onChange={setSyncRange}
-                disabled={busy}
-                ariaLabel="GitHub sync range"
-              />
-              <Link href="/settings?section=github" className={buttonClassName("secondary", "md")}>
-                Accounts ({accounts.length})
-              </Link>
-              <Button variant="primary" onClick={syncNow} disabled={busy}>
-                {busy ? "Syncing…" : "Sync GitHub"}
-              </Button>
-            </div>
-          ) : undefined
-        }
-      />
+    <PageHeader
+      title="Work"
+      description={digest ? `${digest.officeCommits} office and ${digest.personalCommits} personal commits · ${digest.openPrs} open PRs · ${digest.openIssues} open issues` : "Office and personal GitHub activity, side by side."}
+      actions={
+        accounts.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <SyncRangePicker
+              value={syncRange}
+              onChange={setSyncRange}
+              disabled={busy}
+              ariaLabel="GitHub sync range"
+            />
+            <Link href="/settings?section=github" className={buttonClassName("secondary", "md")}>
+              Accounts ({accounts.length})
+            </Link>
+            <Button variant="primary" onClick={syncNow} disabled={busy}>
+              {busy ? "Syncing…" : "Sync GitHub"}
+            </Button>
+          </div>
+        ) : undefined
+      }
+    >
+      {overview}
 
       <PageContainer>
         {accounts.length === 0 ? (
@@ -148,8 +148,8 @@ export function WorkScreen({ accounts, digest }: { accounts: AccountView[]; dige
                       aria-selected={active}
                       onClick={() => setView(item.id)}
                       className={cn(
-                        "flex items-center gap-2 border-b-2 pb-3 text-sm transition-colors",
-                        active ? "border-ink font-semibold text-ink" : "border-transparent font-medium text-muted hover:text-ink",
+                        "flex items-center gap-2 border-b-2 pb-3 text-sm font-medium motion-safe:transition-[color,border-color] motion-safe:duration-200",
+                        active ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink",
                       )}
                     >
                       {item.id === "office" && <span className="size-1.5 rounded-full bg-office" />}
@@ -357,7 +357,7 @@ export function WorkScreen({ accounts, digest }: { accounts: AccountView[]; dige
           </>
         )}
       </PageContainer>
-    </>
+    </PageHeader>
   );
 }
 

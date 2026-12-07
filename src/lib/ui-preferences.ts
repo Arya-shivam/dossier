@@ -5,8 +5,10 @@
 
 export const COLOR_SCHEME_COOKIE = "dossier_theme";
 export const SIDEBAR_COOKIE = "dossier_sidebar";
+export const SURFACE_STYLE_COOKIE = "dossier_surface";
 
 export type ColorScheme = "light" | "dark";
+export type SurfaceStyle = "glass" | "solid";
 
 /** The scheme the sidebar's switch chose; undefined follows the system. */
 export function parseColorScheme(value: string | undefined): ColorScheme | undefined {
@@ -16,6 +18,11 @@ export function parseColorScheme(value: string | undefined): ColorScheme | undef
 /** Whether the sidebar was left collapsed. */
 export function parseSidebarCollapsed(value: string | undefined): boolean {
   return value === "collapsed";
+}
+
+/** Frosted glass over the meadow wallpaper is the default; users can switch to solid anytime. */
+export function parseSurfaceStyle(value: string | undefined): SurfaceStyle {
+  return value === "solid" ? "solid" : "glass";
 }
 
 const YEAR_SECONDS = 365 * 24 * 60 * 60;

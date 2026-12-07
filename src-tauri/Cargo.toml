@@ -1,6 +1,6 @@
 [package]
 name = "dossier-desktop"
-version = "1.9.2"
+version = "1.9.3"
 description = "Dossier — local-first desktop job search & career workspace (Option C Tauri v2 shell)"
 authors = ["Dossier Maintainers"]
 license = "AGPL-3.0-only"
@@ -20,18 +20,24 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-single-instance = "2"
 # Opens external links (Google/GitHub OAuth, job postings) in the system browser.
 tauri-plugin-opener = "2"
+# Native signed in-app auto-updater consuming GitHub Releases latest.json (ADR-019).
+tauri-plugin-updater = "2"
 
 # Embedded PostgreSQL 16 supervisor (ADR-003): zero Docker, 100% SQL parity.
 postgresql_embedded = "0.19"
 
-# Lightweight async runtime & serialization for config + lifecycle tasks.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+# Lightweight async runtime & serialization for config, loopback control bridge, and updater tasks.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util", "fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Cryptographically secure OS RNG for the single-use 256-bit launch token (ADR-005).
+# Cryptographically secure OS RNG for single-use launch & control tokens (ADR-005 / ADR-019).
 getrandom = "0.2"
 # URL parsing for navigation interception & external browser handoff.
 url = "2"
+# Semver comparison & HTTPS client for GitHub Releases fallback when latest.json is absent.
+semver = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+futures = "0.3"
 
 [profile.release]
 # Optimize for smaller native shell binary size & faster cold start.

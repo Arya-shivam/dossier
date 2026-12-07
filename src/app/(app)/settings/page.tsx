@@ -11,6 +11,8 @@ import { backupsDir } from "@/lib/backups";
 import { mcpUrl } from "@/lib/connector/oauth";
 import { exportFileName } from "@/lib/data-export";
 import { formatShortDate } from "@/lib/dates";
+import { isDesktopMode } from "@/lib/desktop-bootstrap";
+import { hasDesktopXAuthBridge } from "@/lib/desktop-x-auth";
 import { env } from "@/lib/env";
 import { defaultFieldTheoryPath } from "@/lib/bookmarks/sync";
 import { githubRedirectUri, loadGitHubClientConfig } from "@/lib/github/oauth";
@@ -21,6 +23,7 @@ import { userTimeZone } from "@/lib/time-zone";
 import { appVersion } from "@/lib/version";
 import { prisma } from "@/lib/prisma";
 import { loadProfileName } from "@/lib/profile-data";
+import { secretState, X_COOKIE_AUTH_TOKEN, X_COOKIE_CT0 } from "@/lib/secrets";
 import { loadSettings } from "@/lib/settings-data";
 import { availableUpdate } from "@/lib/update-check";
 import { USAGE_PING_HOST, usagePingChoice } from "@/lib/usage-ping";
@@ -98,13 +101,16 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             chromeProfiles: await listChromeProfiles(),
             fieldTheoryPath: settings.fieldTheoryPath ?? "",
             defaultFieldTheoryPath: defaultFieldTheoryPath(),
+            xCookieCt0State: secretState(X_COOKIE_CT0, settings.xCookieCt0Enc),
+            xCookieAuthTokenState: secretState(X_COOKIE_AUTH_TOKEN, settings.xCookieAuthTokenEnc),
+            desktopXConnectAvailable: hasDesktopXAuthBridge(),
           }}
         />
       ) : section === "claude" ? (
         <ConnectorSection initial={{ on: settings.connectorEnabledAt !== null }} address={mcpUrl(env.DOSSIER_PUBLIC_URL ?? (await requestOrigin()))} />
       ) : section === "data" ? (
         <DataSection
-          hasApiKey={[settings.apiKeyEnc, settings.jevApiKeyEnc, settings.monidKeyEnc, settings.jsearchKeyEnc, settings.adzunaKeyEnc].some((key) => key !== null)}
+          hasApiKey={[settings.apiKeyEnc, settings.jevApiKeyEnc, settings.monidKeyEnc, settings.jsearchKeyEnc, settings.adzunaKeyEnc, settings.xCookieCt0Enc, settings.xCookieAuthTokenEnc].some((key) => key !== null)}
           exportName={exportFileName()}
           backups={{
             on: settings.nightlyBackup,
@@ -136,6 +142,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           facts={await aboutFacts()}
           usagePing={await usagePingView()}
           updates={{ daily: settings.updateCheck, available: availableUpdate(settings) }}
+          desktopMode={isDesktopMode()}
         />
       )}
     </SettingsScreen>

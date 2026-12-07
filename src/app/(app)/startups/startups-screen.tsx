@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 
-import { PageHeader } from "@/components/page-header";
+import { PageContainer, PageHeader } from "@/components/page-header";
 import { ScoreBadge } from "@/components/score-badge";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
@@ -82,17 +82,16 @@ export function StartupsScreen({ filter, list, lastRefresh, refreshJobId, city, 
   const go = (change: Partial<StartupFilter>) => router.replace(startupFilterHref({ ...filter, ...change }), { scroll: false });
 
   return (
-    <>
-      <PageHeader
-        title="Startups"
-        description="Startups that are hiring, from YC startups' job posts and Hacker News' “Who is hiring?”, ranked against your profile, with the address each one publishes for applications. You write to each one yourself."
-        actions={
-          <Button aria-disabled={refreshing || starting || undefined} onClick={() => !refreshing && !starting && refresh()}>
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </Button>
-        }
-      />
-      <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-6 px-6 pb-20 sm:px-8 lg:px-10">
+    <PageHeader
+      title="Startups"
+      description="Startups that are hiring, from YC startups' job posts and Hacker News' “Who is hiring?”, ranked against your profile, with the address each one publishes for applications. You write to each one yourself."
+      actions={
+        <Button aria-disabled={refreshing || starting || undefined} onClick={() => !refreshing && !starting && refresh()}>
+          {refreshing ? "Refreshing…" : "Refresh"}
+        </Button>
+      }
+    >
+      <PageContainer>
         <RefreshStatus lastRefresh={lastRefresh} refreshing={refreshing} step={job?.step ?? null} today={today} />
         {lastRefresh && (
           <>
@@ -117,8 +116,8 @@ export function StartupsScreen({ filter, list, lastRefresh, refreshJobId, city, 
             )}
           </>
         )}
-      </div>
-    </>
+      </PageContainer>
+    </PageHeader>
   );
 }
 
@@ -173,14 +172,14 @@ function ViewTabs({ filter, counts }: { filter: StartupFilter; counts: Record<St
           href={startupFilterHref({ ...filter, status: view.status })}
           aria-current={view.status === filter.status ? "page" : undefined}
           className={cn(
-            "flex items-baseline gap-1.5 rounded-control border px-3 py-2 text-control",
+            "flex items-baseline gap-1.5 rounded-control border px-3 py-2 text-control font-medium motion-safe:transition-[color,background-color,border-color] motion-safe:duration-200",
             view.status === filter.status
-              ? "border-primary bg-selected font-medium text-primary-text hover:text-primary-text"
+              ? "border-primary bg-selected text-primary-text hover:text-primary-text"
               : "border-line-field bg-card text-ink hover:border-line-strong hover:bg-hover hover:text-ink",
           )}
         >
           {view.label}
-          <span className="text-xs opacity-65">{counts[view.status]}</span>
+          <span className="text-xs opacity-65 tabular-nums">{counts[view.status]}</span>
         </Link>
       ))}
     </nav>

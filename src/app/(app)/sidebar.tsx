@@ -3,12 +3,14 @@ import { LogOut } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { signOut } from "@/lib/auth/actions";
 import type { Release } from "@/lib/releases";
-import type { ColorScheme } from "@/lib/ui-preferences";
+import type { ColorScheme, SurfaceStyle } from "@/lib/ui-preferences";
 
 import { NavLinks } from "./nav-links";
 import { RepositoryLink } from "./repository-link";
 import { SidebarFrame } from "./sidebar-frame";
+import { SurfaceToggle } from "./surface-toggle";
 import { ThemeToggle } from "./theme-toggle";
+import { DesktopUpdateButton } from "./update-button";
 import { UpdateNotice } from "./update-notice";
 
 /** Up to two initials for the avatar, e.g. "Jane Doe" → "JD". */
@@ -27,6 +29,7 @@ export function Sidebar({
   currentVersion,
   collapsed,
   colorScheme,
+  surfaceStyle,
   counts,
   desktopMode = false,
 }: {
@@ -37,9 +40,11 @@ export function Sidebar({
   collapsed: boolean;
   /** The scheme the switch chose last, if any. */
   colorScheme?: ColorScheme;
+  /** Glass UI over the meadow background (default) or solid UI. */
+  surfaceStyle?: SurfaceStyle;
   /** Badges by nav item, e.g. replies waiting in the inbox. */
   counts?: Record<string, number>;
-  /** Hide redundant Sign out action in single-user desktop mode. */
+  /** Desktop mode: show in-app auto-updater and hide redundant Sign out button. */
   desktopMode?: boolean;
 }) {
   return (
@@ -59,14 +64,16 @@ export function Sidebar({
         <NavLinks counts={counts} />
       </div>
 
-      {update && (
+      {!desktopMode && update && (
         <div className="px-2 pb-2 group-data-collapsed/sidebar:px-1">
           <UpdateNotice release={update} currentVersion={currentVersion} />
         </div>
       )}
 
       <div className="flex flex-col gap-0.5 border-t border-line p-2 group-data-collapsed/sidebar:px-1">
+        {desktopMode && <DesktopUpdateButton currentVersion={currentVersion} initialUpdate={update} />}
         <RepositoryLink />
+        <SurfaceToggle serverSurface={surfaceStyle} />
         <ThemeToggle serverScheme={colorScheme} />
       </div>
 

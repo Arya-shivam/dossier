@@ -14,9 +14,11 @@ import { getAiProvider } from "@/lib/ai";
 import { isAiConfigured } from "@/lib/ai/config";
 import { jevClassifyBookmark, loadJevConfig, mapConcurrent } from "@/lib/ai/jev";
 import { dayOf } from "@/lib/calendar-view";
+import { tryReadDesktopXCookies } from "@/lib/desktop-x-auth";
 import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { prisma } from "@/lib/prisma";
+import { decryptSecret, X_COOKIE_AUTH_TOKEN, X_COOKIE_CT0 } from "@/lib/secrets";
 import { loadSettings } from "@/lib/settings-data";
 import { resolveSyncWindow, type SyncRangeInput } from "@/lib/sync-range";
 import { lastKnownTimeZone } from "@/lib/time-zone";
@@ -29,7 +31,7 @@ export function defaultFieldTheoryPath(): string {
   return path.join(os.homedir(), ".fieldtheory", "bookmarks", "bookmarks.jsonl");
 }
 
-type ParsedBookmark = {
+export type ParsedBookmark = {
   tweetId: string;
   authorHandle: string;
   authorName: string;
@@ -78,7 +80,17 @@ export function parseFieldTheoryLine(line: string): ParsedBookmark | null {
       ? `https://x.com/${rawHandle}/status/${tweetId}`
       : `https://x.com/i/web/status/${tweetId}`;
 
-  const dateRaw = raw.bookmarked_at ?? raw.bookmarkedAt ?? raw.created_at ?? raw.createdAt ?? raw.timestamp;
+  // Field Theory GraphQL sync intentionally stores `bookmarkedAt: null` and keeps real timestamps in `postedAt` / `syncedAt`.
+  const dateRaw =
+    raw.bookmarked_at ??
+    raw.bookmarkedAt ??
+    raw.postedAt ??
+    raw.posted_at ??
+    raw.created_at ??
+    raw.createdAt ??
+    raw.syncedAt ??
+    raw.synced_at ??
+    raw.timestamp;
   let bookmarkedAt: Date | null = null;
   if (typeof dateRaw === "number") {
     bookmarkedAt = new Date(dateRaw > 1e12 ? dateRaw : dateRaw * 1000);
@@ -97,8 +109,67 @@ export function parseFieldTheoryLine(line: string): ParsedBookmark | null {
   };
 }
 
+function parseTweetSnowflake(tweetId: string): bigint | null {
+  if (!/^\d+$/.test(tweetId)) return null;
+  try {
+    return BigInt(tweetId);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Selects the newest bookmarks to consider for sync regardless of whether
+ * `bookmarks.jsonl` is ordered newest-first (Field Theory GraphQL) or oldest-first.
+ */
+export function selectBookmarksForSync(
+  allParsed: readonly ParsedBookmark[],
+  window: { isExplicit: boolean; hasUpperBound: boolean; since: Date; until: Date },
+): ParsedBookmark[] {
+  const sortedNewestFirst = [...allParsed].sort((a, b) => {
+    const aMs = a.bookmarkedAt?.getTime() ?? 0;
+    const bMs = b.bookmarkedAt?.getTime() ?? 0;
+    if (aMs !== bMs) return bMs - aMs;
+    const aId = parseTweetSnowflake(a.tweetId);
+    const bId = parseTweetSnowflake(b.tweetId);
+    if (aId !== null && bId !== null && aId !== bId) return bId > aId ? 1 : -1;
+    return 0;
+  });
+
+  if (window.isExplicit) {
+    return sortedNewestFirst
+      .filter((item) => {
+        if (!item.bookmarkedAt) return !window.hasUpperBound;
+        const ts = item.bookmarkedAt.getTime();
+        if (ts < window.since.getTime()) return false;
+        if (window.hasUpperBound && ts > window.until.getTime()) return false;
+        return true;
+      })
+      .slice(0, 500);
+  }
+
+  return sortedNewestFirst.slice(0, 250);
+}
+
+/** Extracts the Chrome profile folder name (e.g. "Default", "Profile 1") from a configured Chrome History path. */
+export function extractChromeProfileDirectory(historyPath?: string | null): string | null {
+  const trimmed = historyPath?.trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+  if (parts.length < 2) return null;
+  const fileName = parts[parts.length - 1] ?? "";
+  if (fileName.toLowerCase() !== "history") return null;
+  const profileDir = parts[parts.length - 2]?.trim() ?? "";
+  return profileDir || null;
+}
+
 const FT_SYNC_ARGS = ["sync", "--no-media", "--yes", "--max-minutes", "3"] as const;
 const FT_SYNC_TIMEOUT_MS = 180_000;
+
+export type FieldTheoryCookies = {
+  ct0: string;
+  authToken: string;
+};
 
 export type FieldTheoryCliCommand = {
   source: "bundled" | "path";
@@ -121,13 +192,24 @@ export function resolveFieldTheoryCliCommand({
   cwd = process.cwd(),
   platform = process.platform,
   fileExists = existsSync,
+  chromeProfileDirectory,
+  cookies,
 }: {
   cliEnvPath?: string | null;
   execPath?: string;
   cwd?: string;
   platform?: NodeJS.Platform;
   fileExists?: (filePath: string) => boolean;
+  chromeProfileDirectory?: string | null;
+  cookies?: FieldTheoryCookies | null;
 } = {}): FieldTheoryCliCommand {
+  const extraArgs: string[] = [];
+  if (cookies?.ct0 && cookies?.authToken) {
+    extraArgs.push("--cookies", cookies.ct0, cookies.authToken);
+  } else if (chromeProfileDirectory && chromeProfileDirectory !== "Default") {
+    extraArgs.push("--chrome-profile-directory", chromeProfileDirectory);
+  }
+
   const candidates = [
     cliEnvPath?.trim() || null,
     path.resolve(cwd, "..", "tools", "node_modules", "fieldtheory", "bin", "ft.mjs"),
@@ -139,7 +221,7 @@ export function resolveFieldTheoryCliCommand({
       return {
         source: "bundled",
         command: execPath,
-        args: [scriptPath, ...FT_SYNC_ARGS],
+        args: [scriptPath, ...FT_SYNC_ARGS, ...extraArgs],
       };
     }
   }
@@ -147,13 +229,55 @@ export function resolveFieldTheoryCliCommand({
   return {
     source: "path",
     command: platform === "win32" ? "ft.cmd" : "ft",
-    args: [...FT_SYNC_ARGS],
+    args: [...FT_SYNC_ARGS, ...extraArgs],
   };
 }
 
+/** Converts raw Field Theory CLI failures into concise, actionable messages without leaking cookies. */
+export function formatFieldTheoryCliError(raw: { stderr?: unknown; stdout?: unknown; message?: unknown }): string {
+  const stderr = typeof raw.stderr === "string" ? raw.stderr : "";
+  const stdout = typeof raw.stdout === "string" ? raw.stdout : "";
+  const rawMessage = typeof raw.message === "string" ? raw.message : "";
+  // Prefer stderr/stdout so the Node execFile "Command failed: ... --cookies ..." line is never exposed.
+  const combined = `${stderr}\n${stdout}\n${rawMessage.replace(/--cookies\s+\S+(?:\s+\S+)?/g, "--cookies [redacted]")}`.trim();
+
+  if (/EBUSY|resource busy or locked/i.test(combined)) {
+    return "Chrome is open and locking its Cookies database — click Connect X to sign in once inside Almanac (works while Chrome stays open).";
+  }
+  if (/Could not decrypt|empty after decryption|DPAPI|Safe Storage|Keychain|v11|app_bound/i.test(combined)) {
+    return "Chrome blocked automatic X cookie decryption — click Connect X to link your X session directly inside Almanac.";
+  }
+  if (/No ct0 CSRF cookie found|not logged into X/i.test(combined)) {
+    return "No X session found — click Connect X to sign into x.com inside Almanac for automatic bookmark sync.";
+  }
+  if (/\b(401|403)\b|Unauthorized|Could not authenticate|expired|CSRF/i.test(combined)) {
+    return "Your X session expired — click Reconnect X to refresh your session.";
+  }
+  if (/ENOENT|not recognized as an internal or external command|ft CLI not found/i.test(combined)) {
+    return "Field Theory CLI could not be found.";
+  }
+
+  const firstUsefulLine = (stderr || stdout)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0 && !line.startsWith("Command failed:"));
+
+  if (firstUsefulLine) {
+    return firstUsefulLine.replace(/^Error:\s*/i, "").slice(0, 180);
+  }
+  return "Field Theory CLI sync failed — click Connect X to link your X session inside Almanac.";
+}
+
 /** Runs `ft sync --no-media --yes --max-minutes 3` using the bundled desktop CLI first, else PATH. */
-async function tryRunFieldTheoryCli(): Promise<{ ran: boolean; source: "bundled" | "path" | "none"; note?: string }> {
-  const resolved = resolveFieldTheoryCliCommand({ cliEnvPath: env.DOSSIER_FIELDTHEORY_CLI });
+async function tryRunFieldTheoryCli(options: {
+  chromeProfileDirectory?: string | null;
+  cookies?: FieldTheoryCookies | null;
+} = {}): Promise<{ ran: boolean; source: "bundled" | "path" | "none"; note?: string }> {
+  const resolved = resolveFieldTheoryCliCommand({
+    cliEnvPath: env.DOSSIER_FIELDTHEORY_CLI,
+    chromeProfileDirectory: options.chromeProfileDirectory,
+    cookies: options.cookies,
+  });
   try {
     await execFileAsync(resolved.command, resolved.args, {
       timeout: FT_SYNC_TIMEOUT_MS,
@@ -161,23 +285,27 @@ async function tryRunFieldTheoryCli(): Promise<{ ran: boolean; source: "bundled"
     });
     return { ran: true, source: resolved.source };
   } catch (error) {
-    // On Windows PATH installs where `ft.cmd` isn't found directly, fall back once via shell for `ft`.
-    if (resolved.source === "path" && process.platform === "win32") {
+    // On Windows PATH installs where `ft.cmd` isn't found directly (and no secrets are in args), fall back once via shell for `ft`.
+    if (resolved.source === "path" && process.platform === "win32" && !options.cookies) {
       try {
-        await execFileAsync("ft", [...FT_SYNC_ARGS], {
+        await execFileAsync("ft", resolved.args, {
           timeout: FT_SYNC_TIMEOUT_MS,
           windowsHide: true,
           shell: true,
         });
         return { ran: true, source: "path" };
       } catch (inner) {
-        return { ran: false, source: "none", note: inner instanceof Error ? inner.message : "ft CLI not found" };
+        return {
+          ran: false,
+          source: "none",
+          note: formatFieldTheoryCliError(inner as { stderr?: unknown; stdout?: unknown; message?: unknown }),
+        };
       }
     }
     return {
       ran: false,
       source: resolved.source,
-      note: error instanceof Error ? error.message : "Field Theory CLI sync failed",
+      note: formatFieldTheoryCliError(error as { stderr?: unknown; stdout?: unknown; message?: unknown }),
     };
   }
 }
@@ -205,6 +333,7 @@ const digestSchema = z.object({
 
 export type BookmarkSyncResult = {
   cliRan: boolean;
+  cliWarning?: string;
   imported: number;
   classified: number;
   filteredClutter: number;
@@ -216,7 +345,7 @@ export type BookmarkSyncResult = {
 
 /**
  * Nightly (and manual) Field Theory X Bookmarks sync:
- * 1) Runs `ft sync --no-media` if `ft` is installed
+ * 1) Runs `ft sync --no-media` if `ft` is installed (using saved / WebView2 X cookies when available, else Chrome session)
  * 2) Reads bookmarks.jsonl and upserts new rows into XBookmark
  * 3) Runs fast Jev System 1 classification (or System 2 LLM fallback) + builds BOOKMARKS DailyDigest
  */
@@ -235,7 +364,33 @@ export async function syncXBookmarks({
   const [settings, timeZone, jevConfig] = await Promise.all([loadSettings(), lastKnownTimeZone(), loadJevConfig()]);
   const jsonlPath = settings.fieldTheoryPath ?? env.DOSSIER_FIELDTHEORY_PATH ?? defaultFieldTheoryPath();
 
-  const cli = runCli ? await tryRunFieldTheoryCli() : { ran: false, source: "none" as const };
+  let cookies: FieldTheoryCookies | null = null;
+  if (settings.xCookieCt0Enc && settings.xCookieAuthTokenEnc) {
+    try {
+      const ct0 = decryptSecret(X_COOKIE_CT0, settings.xCookieCt0Enc).trim();
+      const authToken = decryptSecret(X_COOKIE_AUTH_TOKEN, settings.xCookieAuthTokenEnc).trim();
+      if (ct0 && authToken) cookies = { ct0, authToken };
+    } catch {
+      // Fall back to desktop WebView2 or Chrome profile extraction if saved cookies are unreadable.
+    }
+  }
+  if (!cookies && runCli) {
+    cookies = await tryReadDesktopXCookies();
+  }
+  const chromeProfileDirectory = extractChromeProfileDirectory(settings.chromeHistoryPath);
+
+  let cli = runCli
+    ? await tryRunFieldTheoryCli({ chromeProfileDirectory, cookies })
+    : { ran: false, source: "none" as const };
+
+  // If saved cookies expired/rotated in desktop mode, silently refresh from Almanac's WebView2 store and retry once.
+  if (runCli && !cli.ran && cookies && /expired/i.test(cli.note ?? "")) {
+    const refreshed = await tryReadDesktopXCookies();
+    if (refreshed && (refreshed.ct0 !== cookies.ct0 || refreshed.authToken !== cookies.authToken)) {
+      cli = await tryRunFieldTheoryCli({ chromeProfileDirectory, cookies: refreshed });
+    }
+  }
+  const cliWarning = runCli && !cli.ran ? cli.note : undefined;
   let imported = 0;
   let error: string | undefined;
 
@@ -248,17 +403,7 @@ export async function syncXBookmarks({
         .map(parseFieldTheoryLine)
         .filter((item): item is ParsedBookmark => item !== null);
 
-      const parsed = window.isExplicit
-        ? allParsed
-            .filter((item) => {
-              if (!item.bookmarkedAt) return !window.hasUpperBound;
-              const ts = item.bookmarkedAt.getTime();
-              if (ts < window.since.getTime()) return false;
-              if (window.hasUpperBound && ts > window.until.getTime()) return false;
-              return true;
-            })
-            .slice(-500)
-        : allParsed.slice(-250); // Keep most recent 250 lines on default nightly pass
+      const parsed = selectBookmarksForSync(allParsed, window);
 
       const existingIds = new Set(
         (
@@ -286,9 +431,10 @@ export async function syncXBookmarks({
     } catch {
       if (!reclassify) {
         error =
-          cli.source === "bundled"
-            ? `Field Theory cache not found at ${jsonlPath}. Make sure you're signed into X in Chrome, then click Sync Field Theory now.`
-            : `Field Theory cache not found at ${jsonlPath}. Install with "npm i -g fieldtheory" and run "ft sync --no-media".`;
+          cliWarning ??
+          (cli.source === "bundled"
+            ? `Field Theory cache not found at ${jsonlPath}. Save your X cookies in Settings → GitHub & Nightly or sign into X in Chrome, then click Sync Field Theory now.`
+            : `Field Theory cache not found at ${jsonlPath}. Install with "npm i -g fieldtheory" and run "ft sync --no-media".`);
       }
     }
   }
@@ -496,7 +642,10 @@ For each item, write a crisp 1-sentence summary and a 2-5 word actionHint (e.g. 
         savedThisWeek,
         unreadCount: unread.length,
         hiringCount: unread.filter((b) => b.category === "job").length,
+        filteredClutter,
+        classifier,
         cliRan: cli.ran,
+        cliWarning: cliWarning ?? null,
         pathUsed: jsonlPath,
         error: error ?? null,
       },
@@ -512,6 +661,7 @@ For each item, write a crisp 1-sentence summary and a 2-5 word actionHint (e.g. 
         filteredClutter,
         classifier,
         cliRan: cli.ran,
+        cliWarning: cliWarning ?? null,
         pathUsed: jsonlPath,
         error: error ?? null,
       },
@@ -519,5 +669,5 @@ For each item, write a crisp 1-sentence summary and a 2-5 word actionHint (e.g. 
     },
   });
 
-  return { cliRan: cli.ran, imported, classified, filteredClutter, classifier, totalUnread: unread.length, pathUsed: jsonlPath, error };
+  return { cliRan: cli.ran, cliWarning, imported, classified, filteredClutter, classifier, totalUnread: unread.length, pathUsed: jsonlPath, error };
 }

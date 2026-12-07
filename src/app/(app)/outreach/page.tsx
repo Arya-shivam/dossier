@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { isAiConfigured } from "@/lib/ai/config";
 import { loadGoogleAccounts } from "@/lib/google/account";
@@ -7,6 +8,7 @@ import { extractBookmarkHiringLeads } from "@/lib/outreach/bookmark-leads";
 import { prisma } from "@/lib/prisma";
 
 import { OutreachScreen } from "./outreach-screen";
+import { OutreachOverview, OverviewSkeleton } from "../overviews";
 
 export const metadata: Metadata = { title: "Cold email" };
 
@@ -53,6 +55,11 @@ export default async function OutreachPage({ searchParams }: PageProps<"/outreac
 
   return (
     <OutreachScreen
+      overview={
+        <Suspense fallback={<OverviewSkeleton wide />}>
+          <OutreachOverview />
+        </Suspense>
+      }
       leads={hiringLeads}
       records={records.map((r) => ({
         id: r.id,

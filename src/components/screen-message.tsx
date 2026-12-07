@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { PageHeader } from "./page-header";
+import { PageContainer, PageHeader } from "./page-header";
 
 /**
  * A calm message in place of a screen (E11-4): something isn't there, or it
@@ -19,14 +19,24 @@ export function ScreenMessage({
   actions: ReactNode;
   standalone?: boolean;
 }) {
-  return (
-    <>
-      {!standalone && <PageHeader title={title} />}
-      <section className={standalone ? "flex max-w-[680px] flex-col items-start gap-3 px-10 max-sm:px-4 pt-12 pb-16" : "flex max-w-[680px] flex-col items-start gap-3 px-10 max-sm:px-4 pb-16"}>
-        {standalone && <h1 className="font-serif text-title text-pretty">{title}</h1>}
+  if (standalone) {
+    return (
+      <section className="flex max-w-[680px] flex-col items-start gap-3 px-10 max-sm:px-4 pt-12 pb-16">
+        <h1 className="font-serif text-title text-pretty">{title}</h1>
         <div className="flex flex-col gap-2 text-lead text-pretty text-muted">{children}</div>
         <div className="mt-3 flex flex-wrap items-center gap-3">{actions}</div>
       </section>
-    </>
+    );
+  }
+
+  return (
+    <PageHeader title={title}>
+      <PageContainer>
+        <section className="flex max-w-[680px] flex-col items-start gap-3">
+          <div className="flex flex-col gap-2 text-lead text-pretty text-muted">{children}</div>
+          <div className="mt-3 flex flex-wrap items-center gap-3">{actions}</div>
+        </section>
+      </PageContainer>
+    </PageHeader>
   );
 }

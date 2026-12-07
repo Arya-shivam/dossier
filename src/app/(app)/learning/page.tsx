@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { DigestKind } from "@/generated/prisma/enums";
 import { defaultChromeHistoryPath, listChromeProfiles, type ChromeVisit } from "@/lib/learning/chrome-history";
@@ -6,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
 
 import { LearningScreen } from "./learning-screen";
+import { LearningOverview, OverviewSkeleton } from "../overviews";
 
 export const metadata: Metadata = { title: "Learning" };
 
@@ -47,6 +49,11 @@ export default async function LearningPage() {
 
   return (
     <LearningScreen
+      overview={
+        <Suspense fallback={<OverviewSkeleton count={1} />}>
+          <LearningOverview />
+        </Suspense>
+      }
       digest={digest}
       chromeProfiles={chromeProfiles}
       selectedChromePath={settings.chromeHistoryPath ?? defaultChromeHistoryPath()}

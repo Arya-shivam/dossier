@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 
 import { OpportunityDestinations } from "@/components/opportunity-destinations";
-import { PageHeader } from "@/components/page-header";
+import { PageContainer, PageHeader } from "@/components/page-header";
 import { toastResult } from "@/components/toast";
 import type { ActionResult } from "@/lib/action";
 import { Button, buttonClassName } from "@/components/ui/button";
@@ -36,13 +36,12 @@ export function OpportunitiesScreen({ opportunities }: { opportunities: External
   }
 
   return (
-    <>
-      <PageHeader
-        title="Opportunities"
-        description="Saved hiring roles from Monid and connected assistants. Review source evidence and apply manually."
-        before={<Link href="/jobs" className="text-sm text-muted hover:text-ink" aria-label="Back to Find jobs">←</Link>}
-      />
-      <div className="flex flex-col gap-6 px-5 pb-16 sm:px-10">
+    <PageHeader
+      title="Opportunities"
+      description="Saved hiring roles from Monid and connected assistants. Review source evidence and apply manually."
+      before={<Link href="/jobs" className="text-sm text-muted hover:text-ink" aria-label="Back to Find jobs">←</Link>}
+    >
+      <PageContainer>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-muted" aria-live="polite">{filtered.length} {filtered.length === 1 ? "opportunity" : "opportunities"} · {groups.size} {groups.size === 1 ? "company" : "companies"}</p>
           <label htmlFor={filterId} className="flex items-center gap-3 text-sm">
@@ -72,8 +71,8 @@ export function OpportunitiesScreen({ opportunities }: { opportunities: External
             </section>
           ))
         )}
-      </div>
-    </>
+      </PageContainer>
+    </PageHeader>
   );
 }
 

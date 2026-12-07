@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
-import { PageHeader } from "@/components/page-header";
+import { PageContainer, PageHeader } from "@/components/page-header";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { buttonClassName } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
@@ -82,63 +82,65 @@ export function ProfileEditor({ initial, section, order }: { initial: ProfileDat
             </Link>
           </>
         }
-      />
+      >
+        <PageContainer>
+          <div className="flex flex-wrap items-start gap-x-12 gap-y-10">
+            <div className="flex max-w-[220px] min-w-[200px] flex-[1_1_200px] flex-col gap-6">
+              <StrengthMeter profile={profile} />
+              <nav aria-label="Profile sections" className="flex flex-col gap-0.5">
+                {SECTIONS.map((entry) => (
+                  <Link
+                    key={entry.id}
+                    href={sectionHref(entry.id)}
+                    aria-current={entry.id === section ? "page" : undefined}
+                    className={cn(
+                      "flex items-center justify-between rounded-control px-3 py-[9px] text-sm text-ink hover:bg-hover hover:text-ink",
+                      entry.id === section && "bg-selected font-medium hover:bg-selected",
+                    )}
+                  >
+                    <span>
+                      {entry.label}
+                      {entry.optional && <span className="ml-2 text-xs text-muted">optional</span>}
+                    </span>
+                    <span className="text-xs text-muted tabular-nums">{counts[entry.id]}</span>
+                  </Link>
+                ))}
+              </nav>
+            </div>
 
-      <div className="flex flex-wrap items-start gap-x-12 gap-y-10 px-10 max-sm:px-4 pt-2 pb-20">
-        <div className="flex max-w-[220px] min-w-[200px] flex-[1_1_200px] flex-col gap-6">
-          <StrengthMeter profile={profile} />
-          <nav aria-label="Profile sections" className="flex flex-col gap-0.5">
-            {SECTIONS.map((entry) => (
-              <Link
-                key={entry.id}
-                href={sectionHref(entry.id)}
-                aria-current={entry.id === section ? "page" : undefined}
-                className={cn(
-                  "flex items-center justify-between rounded-control px-3 py-[9px] text-sm text-ink hover:bg-hover hover:text-ink",
-                  entry.id === section && "bg-selected font-medium hover:bg-selected",
+            <div className="flex max-w-[760px] min-w-0 flex-[999_1_420px] flex-col gap-6">
+              <div className="flex flex-col gap-1.5">
+                <h2 className="font-serif text-section">{current.title}</h2>
+                <p className="text-sm text-pretty text-muted">
+                  {current.optional && "Optional. "}
+                  {current.hint}
+                </p>
+              </div>
+
+              {body[section]}
+
+              <div className="flex items-center justify-between gap-3 pt-2">
+                {previous ? (
+                  <Link href={sectionHref(previous.id)} className={buttonClassName("text")}>
+                    ← {previous.label}
+                  </Link>
+                ) : (
+                  <span />
                 )}
-              >
-                <span>
-                  {entry.label}
-                  {entry.optional && <span className="ml-2 text-xs text-muted">optional</span>}
-                </span>
-                <span className="text-xs text-muted tabular-nums">{counts[entry.id]}</span>
-              </Link>
-            ))}
-          </nav>
-        </div>
-
-        <div className="flex max-w-[760px] min-w-0 flex-[999_1_420px] flex-col gap-6">
-          <div className="flex flex-col gap-1.5">
-            <h2 className="font-serif text-section">{current.title}</h2>
-            <p className="text-sm text-pretty text-muted">
-              {current.optional && "Optional. "}
-              {current.hint}
-            </p>
+                {next ? (
+                  <Link href={sectionHref(next.id)} className={buttonClassName("secondary", "md", "bg-card")}>
+                    Next: {next.label} →
+                  </Link>
+                ) : (
+                  <Link href="/resume" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
+                    Looks good. See my resume →
+                  </Link>
+                )}
+              </div>
+            </div>
           </div>
-
-          {body[section]}
-
-          <div className="flex items-center justify-between gap-3 pt-2">
-            {previous ? (
-              <Link href={sectionHref(previous.id)} className={buttonClassName("text")}>
-                ← {previous.label}
-              </Link>
-            ) : (
-              <span />
-            )}
-            {next ? (
-              <Link href={sectionHref(next.id)} className={buttonClassName("secondary", "md", "bg-card")}>
-                Next: {next.label} →
-              </Link>
-            ) : (
-              <Link href="/resume" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
-                Looks good. See my resume →
-              </Link>
-            )}
-          </div>
-        </div>
-      </div>
+        </PageContainer>
+      </PageHeader>
     </TrackSaveContext>
   );
 }

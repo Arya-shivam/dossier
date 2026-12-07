@@ -595,10 +595,10 @@ export function ApplicationView({
 
   return (
     // Wide enough for the refine panel beside the documents, the page fills the
-    // window: the document scrolls in its column and the panel keeps its input
-    // in view. Narrower, the panel moves below and the page scrolls as usual.
-    <div className="@container/page flex flex-1 flex-col">
-    <Tabs value={tab} onValueChange={selectTab} className="flex flex-1 flex-col @min-[780px]/page:h-panel @min-[780px]/page:flex-none">
+    // viewport strictly below PageBar: each column scrolls on its own. Narrower,
+    // the body below the header scrolls inside .almanac-scroll-body.
+    <div className="@container/page flex min-h-0 flex-1 flex-col overflow-hidden">
+    <Tabs value={tab} onValueChange={selectTab} className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {Object.entries(rewrites).map(([key, { jobId, revision }]) =>
         jobId ? (
           <JobWatcher<RegenerateUnitResult>
@@ -643,8 +643,7 @@ export function ApplicationView({
           </>
         }
       >
-        {/* Its underline runs the header's full width, under the padding too. */}
-        <TabsList aria-label="Application" className="-mx-10 max-sm:-mx-4 px-10 max-sm:px-4">
+        <TabsList aria-label="Application">
           <TabsTrigger value="resume">Resume</TabsTrigger>
           <TabsTrigger value="letter">Cover letter</TabsTrigger>
           <TabsTrigger value="email">Email</TabsTrigger>
@@ -657,6 +656,7 @@ export function ApplicationView({
           <TabsTrigger value="notes">{notes > 0 ? `Notes · ${notes}` : "Notes"}</TabsTrigger>
         </TabsList>
       </ApplicationHeader>
+      <div className="almanac-scroll-body flex min-h-0 flex-1 flex-col overflow-y-auto scrollbar-subtle @min-[780px]/page:overflow-hidden">
       {posting.opportunity && (
         <section aria-label="Manual application handoff" className="mx-5 my-4 flex flex-col gap-3 rounded-card border border-line-card bg-card px-4 py-3 sm:mx-10">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -812,6 +812,7 @@ export function ApplicationView({
             ))
           }
         </RefinePanel>
+      </div>
       </div>
     </Tabs>
     </div>

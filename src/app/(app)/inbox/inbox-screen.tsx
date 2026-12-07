@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 
 import { formatWhen } from "@/components/email/conversation";
 import { PageContainer, PageHeader } from "@/components/page-header";
@@ -60,7 +60,9 @@ export function InboxScreen({
   problem,
   timeZone,
   applications,
+  overview,
 }: {
+  overview?: ReactNode;
   inbox: Inbox;
   /** Reading replies is on and allowed. */
   connected: boolean;
@@ -220,38 +222,38 @@ export function InboxScreen({
   const emptyAll = allEmails.length === 0;
 
   return (
-    <>
-      <PageHeader
-        title="Inbox"
-        description={
-          connected
-            ? `${counts.needsReply} need a reply · ${counts.useful} useful ${counts.useful === 1 ? "email" : "emails"}`
-            : "Connect Gmail to see your email here."
-        }
-        actions={
-          connected ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className={cn("text-meta", problem ? "text-error" : "text-muted")}>
-                {problem ?? (lastSync ? `Checked ${formatWhen(lastSync, timeZone)}` : "Not checked yet")}
-              </span>
-              <SyncRangePicker
-                value={syncRange}
-                onChange={setSyncRange}
-                disabled={checking}
-                ariaLabel="Inbox sync range"
-              />
-              <Button variant="secondary" onClick={check} disabled={checking}>
-                <RefreshCw size={13} className={cn("mr-1.5", checking && "animate-spin")} />
-                {checking ? "Checking…" : "Check now"}
-              </Button>
-            </div>
-          ) : (
-            <Link href="/settings?section=google" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
-              {configured ? "Connect Gmail" : "Set up Google"}
-            </Link>
-          )
-        }
-      />
+    <PageHeader
+      title="Inbox"
+      description={
+        connected
+          ? `${counts.needsReply} need a reply · ${counts.useful} useful ${counts.useful === 1 ? "email" : "emails"}`
+          : "Connect Gmail to see your email here."
+      }
+      actions={
+        connected ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={cn("text-meta", problem ? "text-error" : "text-muted")}>
+              {problem ?? (lastSync ? `Checked ${formatWhen(lastSync, timeZone)}` : "Not checked yet")}
+            </span>
+            <SyncRangePicker
+              value={syncRange}
+              onChange={setSyncRange}
+              disabled={checking}
+              ariaLabel="Inbox sync range"
+            />
+            <Button variant="secondary" onClick={check} disabled={checking}>
+              <RefreshCw size={13} className={cn("mr-1.5", checking && "animate-spin")} />
+              {checking ? "Checking…" : "Check now"}
+            </Button>
+          </div>
+        ) : (
+          <Link href="/settings?section=google" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
+            {configured ? "Connect Gmail" : "Set up Google"}
+          </Link>
+        )
+      }
+    >
+      {overview}
 
       <PageContainer>
         {emptyAll ? (
@@ -392,7 +394,7 @@ export function InboxScreen({
           </>
         )}
       </PageContainer>
-    </>
+    </PageHeader>
   );
 }
 

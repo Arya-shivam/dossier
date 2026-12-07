@@ -10,7 +10,14 @@ import { loadJobSearchConfig } from "@/lib/job-search/config";
 import { MONID_MAX_BATCH_QUOTE_USD, MONID_RESULTS_PER_SOURCE, monidJobsInputSchema, type MonidJobSearchInput, type MonidJobsQuote, type MonidJobsSearch } from "@/lib/monid-job-search";
 import { normalizeMonidJobResults } from "@/lib/monid-job-results";
 
-type Plan = { source: DiscoverySource; provider: string; endpoint: string; body: Record<string, unknown>; domains?: readonly string[] };
+type Plan = {
+  source: DiscoverySource;
+  provider: string;
+  endpoint: string;
+  body?: Record<string, unknown>;
+  queryParams?: Record<string, unknown>;
+  domains?: readonly string[];
+};
 const ATS_DOMAINS = {
   greenhouse: ["boards.greenhouse.io", "job-boards.greenhouse.io"],
   lever: ["jobs.lever.co"],
@@ -18,8 +25,23 @@ const ATS_DOMAINS = {
 } as const;
 const PORTAL_DOMAINS = ["glassdoor.com", "glassdoor.co.uk", "monster.com", "ziprecruiter.com", "naukri.com", "wellfound.com", "dice.com", "workatastartup.com"];
 const EXCLUDED_CAREER_DOMAINS = ["linkedin.com", "indeed.com", ...PORTAL_DOMAINS, ...Object.values(ATS_DOMAINS).flat()];
+
+/** Every Monid job discovery search targets postings from the last 24 hours. */
+export const MONID_RECENCY_WINDOW_HOURS = 24;
+const MONID_RECENCY_WINDOW_MS = MONID_RECENCY_WINDOW_HOURS * 60 * 60 * 1000;
+
 const moneySchema = z.object({ value: z.number().finite().nonnegative(), currency: z.literal("USD") });
-const inspectionSchema = z.object({ provider: z.string(), endpoint: z.string(), input: z.object({ bodyType: z.literal("json"), body: z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()).optional() }) }), price: z.record(z.string(), z.unknown()) });
+const schemaFieldsSchema = z.object({ properties: z.record(z.string(), z.unknown()), required: z.array(z.string()).optional() });
+const inspectionSchema = z.object({
+  provider: z.string(),
+  endpoint: z.string(),
+  input: z.object({
+    bodyType: z.literal("json").optional(),
+    body: schemaFieldsSchema.optional(),
+    queryParams: schemaFieldsSchema.optional(),
+  }),
+  price: z.record(z.string(), z.unknown()),
+});
 const simplePriceSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("PER_CALL"), amount: moneySchema }),
   z.object({ type: z.literal("PER_RESULT"), amount: moneySchema, flatFee: moneySchema.optional() }),
@@ -35,21 +57,67 @@ const runSchema = z.object({
   billedUnits: z.number().nonnegative().nullable().optional(), resultCount: z.number().nonnegative().nullable().optional(),
 });
 
-function plansFor(input: MonidJobSearchInput): Plan[] {
+/**
+ * Builds a concise Google-indexed X search query for ScrapeCreators `/twitter/search-posts`:
+ * avoids X-only operators (`-filter:replies`) and overly long AND chains so fresh hiring tweets match cleanly.
+ */
+export function buildXSearchQuery(query: string, location: string | undefined, afterDate: string): string {
+  const tokens = query
+    .replace(/[,;|]+/g, " ")
+    .split(/\s+/)
+    .map((token) => token.trim())
+    .filter((token) => token.length > 0 && !/^[0-9]+$/.test(token));
+  const compactQuery = (tokens.length > 4 ? tokens.slice(0, 4) : tokens).join(" ") || query.trim();
+  return [compactQuery, "hiring", location?.trim() || "", `after:${afterDate}`].filter(Boolean).join(" ");
+}
+
+/**
+ * Keeps undated results from upstream 24h-freshness web indices while strictly dropping
+ * any dated posting whose timestamp is older than 24 hours.
+ */
+export function isWithinLast24Hours(postedAt: string | undefined, nowMs: number = Date.now()): boolean {
+  if (!postedAt) return true;
+  const ts = Date.parse(postedAt);
+  if (Number.isNaN(ts)) return true;
+  return nowMs - ts <= MONID_RECENCY_WINDOW_MS;
+}
+
+function plansFor(input: MonidJobSearchInput, now: Date = new Date()): Plan[] {
   const country = input.country === "uk" ? "gb" : input.country ?? "us";
   const countryName = new Intl.DisplayNames(["en"], { type: "region" }).of(country.toUpperCase()) ?? country;
   const location = input.location || countryName;
   const query = [input.query, input.location].filter(Boolean).join(" ");
+  const afterDate = new Date(now.getTime() - MONID_RECENCY_WINDOW_MS).toISOString().slice(0, 10);
   return input.sources.map((source): Plan => {
-    // AnyAPI /twitter.search uses single-page cursor pagination (omitting cursor = 1 page at flat PER_CALL cost);
-    // route "lynx" is Monid's current default ($0.00048/call, 97.2% uptime, accurate multi-word matching).
-    if (source === "x") return { source, provider: "anyapi", endpoint: "/twitter.search", body: { query: `(${input.query}) (hiring OR \"we're hiring\" OR \"apply\") ${input.location ? JSON.stringify(input.location) : ""} -filter:replies -filter:retweets`, route: "lynx", queryType: "Latest" } };
-    if (source === "linkedin") return { source, provider: "apify", endpoint: "/harvestapi/linkedin-job-search", body: { jobTitles: [input.query], locations: [location], maxItems: MONID_RESULTS_PER_SOURCE, sortBy: "date" } };
-    if (source === "indeed") return { source, provider: "anyapi", endpoint: "/indeed.jobs", body: { query: input.query, location, country: country === "gb" ? "uk" : country, route: "octopus", limit: MONID_RESULTS_PER_SOURCE } };
+    // ScrapeCreators /twitter/search-posts is Monid's top-ranked stable X endpoint ($0.00188/call flat PER_CALL, no rotating route matrix).
+    if (source === "x") {
+      return {
+        source,
+        provider: "scrapecreators",
+        endpoint: "/twitter/search-posts",
+        queryParams: { query: buildXSearchQuery(input.query, input.location, afterDate) },
+      };
+    }
+    if (source === "linkedin") {
+      return {
+        source,
+        provider: "apify",
+        endpoint: "/harvestapi/linkedin-job-search",
+        body: { jobTitles: [input.query], locations: [location], maxItems: MONID_RESULTS_PER_SOURCE, sortBy: "date", postedLimit: "24h" },
+      };
+    }
+    if (source === "indeed") {
+      return {
+        source,
+        provider: "anyapi",
+        endpoint: "/indeed.jobs",
+        body: { query: input.query, location, country: country === "gb" ? "uk" : country, route: "octopus", limit: MONID_RESULTS_PER_SOURCE, postedLimit: "24h" },
+      };
+    }
     const domains = source === "job-portal" ? PORTAL_DOMAINS : source === "careers" ? undefined : ATS_DOMAINS[source];
     return { source, provider: "context.dev", endpoint: "/web/search", domains, body: {
       query: source === "careers" ? `${query} (inurl:careers OR inurl:jobs) (job OR apply)` : query,
-      numResults: MONID_RESULTS_PER_SOURCE, country, queryFanout: false,
+      numResults: MONID_RESULTS_PER_SOURCE, country, freshness: "last_24_hours", queryFanout: false,
       markdownOptions: { enabled: false },
       ...(domains ? { includeDomains: domains } : { excludeDomains: EXCLUDED_CAREER_DOMAINS }),
     } };
@@ -59,13 +127,17 @@ function plansFor(input: MonidJobSearchInput): Plan[] {
 function quotedPrice(value: unknown, plan: Plan): number {
   const inspection = inspectionSchema.parse(value);
   if (inspection.provider !== plan.provider || inspection.endpoint !== plan.endpoint) throw new Error("Endpoint identity changed.");
-  const properties = inspection.input.body.properties;
-  if (Object.keys(plan.body).some((key) => !(key in properties)) || (inspection.input.body.required ?? []).some((key) => !(key in plan.body))) throw new Error("Endpoint inputs changed.");
+  const sentFields = plan.queryParams ?? plan.body ?? {};
+  const specFields = plan.queryParams ? inspection.input.queryParams : inspection.input.body;
+  if (!specFields || (!plan.queryParams && inspection.input.bodyType !== "json")) throw new Error("Endpoint inputs changed.");
+  const properties = specFields.properties;
+  if (Object.keys(sentFields).some((key) => !(key in properties)) || (specFields.required ?? []).some((key) => !(key in sentFields))) throw new Error("Endpoint inputs changed.");
   const price = inspection.price;
   let selected: unknown = price;
   if (price.type === "PER_UNIT_MATRIX") {
     const matrix = z.object({ selectors: z.array(z.object({ key: z.literal("route"), in: z.literal("body") })).length(1), variants: z.array(z.object({ when: z.record(z.string(), z.unknown()), price: z.unknown() })) }).parse(price);
-    const matching = matrix.variants.filter((variant) => Object.keys(variant.when).length === 1 && variant.when.route === plan.body.route);
+    const routeValue = plan.body?.route ?? false;
+    const matching = matrix.variants.filter((variant) => Object.keys(variant.when).length === 1 && variant.when.route === routeValue);
     if (matching.length !== 1) throw new Error("Route quote is ambiguous.");
     selected = matching[0].price;
   }
@@ -134,7 +206,7 @@ async function inspectPlans(client: Client, signal: AbortSignal, plans: Plan[]):
   }));
   const availableRuns = runs.filter((run) => run.quotedCostUsd !== null);
   const quotedCostUsd = Number(availableRuns.reduce((sum, run) => sum + (run.quotedCostUsd ?? 0), 0).toFixed(8));
-  // One unavailable channel (e.g. X schema/route drift) skips itself instead of blocking healthy channels.
+  // One unavailable channel (e.g. schema/route drift) skips itself instead of blocking healthy channels.
   return { runs, quotedCostUsd, ready: availableRuns.length > 0 && quotedCostUsd <= MONID_MAX_BATCH_QUOTE_USD };
 }
 
@@ -152,8 +224,9 @@ async function runPlan(client: Client, signal: AbortSignal, plan: Plan, quotedCo
   let runId: string | undefined;
   let costUsd: number | null = null;
   try {
-    let payload = await call(client, signal, "monid_run", { provider: plan.provider, endpoint: plan.endpoint, input: { body: plan.body } });
-    let retrieved = false;
+    const runInput = plan.queryParams ? { queryParams: plan.queryParams } : { body: plan.body ?? {} };
+    let payload = await call(client, signal, "monid_run", { provider: plan.provider, endpoint: plan.endpoint, input: runInput });
+    let finalFetches = 0;
     for (let poll = 0; poll <= 45; poll++) {
       const run = runSchema.parse(payload);
       if ((runId && run.runId !== runId) || (run.provider && run.provider !== plan.provider) || (run.endpoint && run.endpoint !== plan.endpoint)) throw new Error("Monid returned a different run identity.");
@@ -163,7 +236,12 @@ async function runPlan(client: Client, signal: AbortSignal, plan: Plan, quotedCo
       if (["FAILED", "BLOCKED", "STOPPED", "TIMED_OUT"].includes(run.status)) throw new ActionError(`Search ${run.status.toLowerCase().replaceAll("_", " ")}. Check the workspace balance and access controls.`);
       if (run.status === "COMPLETED") {
         if (!run.providerResponse || run.output === undefined || costUsd === null) {
-          if (!retrieved) { retrieved = true; payload = await call(client, signal, "monid_get_run", { runId }); continue; }
+          if (finalFetches < 3) {
+            finalFetches++;
+            if (finalFetches > 1) await delay(800, undefined, { signal });
+            payload = await call(client, signal, "monid_get_run", { runId });
+            continue;
+          }
           throw new ActionError("Completed run omitted its provider status, evidence or actual charge.");
         }
         if (costUsd > quotedCostUsd + 0.00000001) throw new ActionError(`Actual charge $${costUsd} exceeded this channel's quote. Results were not accepted.`);
@@ -190,7 +268,8 @@ export async function searchMonidJobs(raw: MonidJobSearchInput & { approvedQuote
   const input = monidJobsInputSchema.parse(raw);
   const approved = z.number().finite().nonnegative().max(MONID_MAX_BATCH_QUOTE_USD).parse(raw.approvedQuoteUsd);
   return withMonid(async (client, signal) => {
-    const plans = plansFor(input);
+    const now = new Date();
+    const plans = plansFor(input, now);
     const quote = await inspectPlans(client, signal, plans);
     if (!quote.ready || quote.quotedCostUsd > approved + 0.00000001) throw new ActionError("The current quote is unavailable, exceeds your approval, or exceeds $0.05. No paid run started; get a fresh quote.");
     const results = await Promise.all(plans.map((plan, index) => {
@@ -205,7 +284,9 @@ export async function searchMonidJobs(raw: MonidJobSearchInput & { approvedQuote
     }));
     const runs = results.map((result) => result.run);
     const seen = new Set<string>();
+    const nowMs = Date.now();
     const posts = results.flatMap((result) => result.posts).filter((post) => {
+      if (!isWithinLast24Hours(post.postedAt, nowMs)) return false;
       const identity = `${post.source}:${post.externalId}`;
       if (seen.has(identity)) return false;
       seen.add(identity);

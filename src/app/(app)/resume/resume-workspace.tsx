@@ -301,35 +301,34 @@ export function ResumeWorkspace({
   };
 
   return (
-    <>
-      <PageHeader
-        title="Base resume"
-        description={
-          mode === "uploaded" && uploadedPdf
-            ? "Using your imported PDF resume directly for downloads and Cold Email attachments."
-            : "Built straight from your profile. Every new application starts from this one, then gets tailored to the job."
-        }
-        actions={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setImportFileChoice(null);
-                setImportAction("direct");
-                setAlsoExtractProfile(false);
-                setImportOpen(true);
-              }}
-            >
-              <Upload size={14} className="mr-1.5" aria-hidden="true" />
-              Import PDF
-            </Button>
-            <Link href="/profile" className={buttonClassName("secondary")}>
-              Edit profile
-            </Link>
-            <DownloadPdfButton href="/api/pdf?doc=base">Download PDF</DownloadPdfButton>
-          </>
-        }
-      />
+    <PageHeader
+      title="Base resume"
+      description={
+        mode === "uploaded" && uploadedPdf
+          ? "Using your imported PDF resume directly for downloads and Cold Email attachments."
+          : "Built straight from your profile. Every new application starts from this one, then gets tailored to the job."
+      }
+      actions={
+        <>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setImportFileChoice(null);
+              setImportAction("direct");
+              setAlsoExtractProfile(false);
+              setImportOpen(true);
+            }}
+          >
+            <Upload size={14} className="mr-1.5" aria-hidden="true" />
+            Import PDF
+          </Button>
+          <Link href="/profile" className={buttonClassName("secondary")}>
+            Edit profile
+          </Link>
+          <DownloadPdfButton href="/api/pdf?doc=base">Download PDF</DownloadPdfButton>
+        </>
+      }
+    >
 
       {uploadedPdf && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-paper px-6 py-2.5 sm:px-8 lg:px-10">
@@ -666,7 +665,7 @@ export function ResumeWorkspace({
         confirmLabel="Remove PDF"
         onConfirm={() => void removeUploadedPdf()}
       />
-    </>
+    </PageHeader>
   );
 }
 

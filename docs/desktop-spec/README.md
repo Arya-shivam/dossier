@@ -71,6 +71,9 @@ Read the specification in order from architectural overview to concrete module d
      - **ADR-014:** Graceful Partial-Channel Monid Quotes & Profile/Resume Skill Keyword Fallback
      - **ADR-015:** Align Monid X Search (`anyapi /twitter.search`) to Cursorless `lynx` Single-Page Contract
      - **ADR-016:** Almanac Rebrand, Repository Redirects & Zero-Migration Storage Compatibility
+     - **ADR-017:** ScrapeCreators X Search Migration, Universal 24-Hour Job Filtering & Compressed `View details` Dropdown Cards
+     - **ADR-018:** Sunlit Meadow Wallpaper & Multi-Tier Frosted Glass UI with Print/Accessibility Isolation
+     - **ADR-019:** Native In-App Auto-Updater, Authenticated Loopback Control Bridge & Safe Pre-Install Teardown
 
 ---
 

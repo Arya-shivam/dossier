@@ -421,6 +421,124 @@ Open OAuth flows (both **Google** and **GitHub**) in the **system browser** retu
 - **Trade-off:** The dev Cargo binary remains `dossier-desktop.exe` (while NSIS/MSI/DMG installers and the window/tray display **Almanac**), and `%APPDATA%\me.aien.dossier` still carries the legacy folder name on disk.
 - **Revisit if:** Publishing a clean-slate v2.0 installer that includes a one-time directory/key migrator from `%APPDATA%\me.aien.dossier` to `%APPDATA%\com.aryashivam.almanac`.
 
+---
+
+## ADR-017: ScrapeCreators X Search Migration, Universal 24-Hour Job Filtering & Compressed `View details` Dropdown Cards
+
+- **Status:** Accepted (supersedes ADR-015 for X provider selection)
+- **Context:**
+  1. **Upstream X endpoint failure:** `anyapi /twitter.search` rotated out `lynx` (replaced with `bison`, `jackal`, `capybara`) and returned live HTTP 400 (`source_unknown`) and HTTP 502 (`all_providers_failed`). Alternative Monid X providers also failed live (`tikhub` HTTP 429 rate-limit, `everyinfra` HTTP 503 upstream error).
+  2. **Stale postings & 24-hour focus:** Job seekers reviewing high-velocity hiring posts and boards only wanted fresh postings from the **last 24 hours**, rather than multi-day or multi-week results.
+  3. **Full-length card clutter:** Every result card on `/jobs` (`MonidJobsScreen`) rendered its full evidence blockquote, destination list, and editable `RoleReview` form expanded by default, creating a wall of text that made scanning 10–40 jobs slow.
+
+### Decisions & Rationale
+
+1. **Migrate X Channel to `scrapecreators /twitter/search-posts` (`queryParams`) with Compact Query Builder**
+   - **Decision:** Switch the `x` plan in `src/lib/monid-jobs.ts` to `provider: "scrapecreators"`, `endpoint: "/twitter/search-posts"`, `queryParams: { query: buildXSearchQuery(...) }` (flat `$0.00188/call` `PER_CALL`, zero rotating route matrix). Add `queryParams` validation/dispatch to `quotedPrice()`/`runPlan()`, up to 3 billing finalization polls on `COMPLETED` runs whose cost settles asynchronously, and full ScrapeCreators response normalization in `src/lib/monid-x-posts.ts` (preserving legacy format compatibility).
+   - **Why:** Verified live with HTTP 200 and fresh last-24h hiring tweets. Compacting long skill strings to <=4 terms and replacing X-only `-filter:replies` with Google-indexed `after:YYYY-MM-DD` yields high recall without provider-side 4xx/5xx failures.
+
+2. **Enforce 24-Hour-Only Filtering Both Upstream and Post-Fetch**
+   - **Decision:** Pass native 24-hour upstream parameters on all 8 channels (`after:YYYY-MM-DD` on X, `postedLimit: "24h"` on LinkedIn and Indeed, `freshness: "last_24_hours"` on `context.dev /web/search`), strictly drop any dated posting older than 24h in `searchMonidJobs()` (`isWithinLast24Hours`) and `MonidJobsScreen` (`withinLast24hOrIndexed`), and replace the multi-day recency filter chips with a clear `Last 24 hours only` badge.
+   - **Why:** Pushing the 24h constraint upstream avoids wasting paid result slots (`maxItems: 10`) on stale listings, while the post-fetch/UI guard catches any provider that returns an older timestamp. Undated results from `context.dev` are kept because their freshness is already bounded upstream via `freshness: "last_24_hours"`.
+
+3. **Compress Job Results into Scannable Rows with a Stateful `View details` Dropdown**
+   - **Decision:** Switch `MonidJobsScreen` from a 2-column grid of expanded full-height cards to a compact vertical list where each card shows source, freshness, title, company/location/author, a 1-line preview, quick `Source`/`Apply` links, and a `View details` / `Hide details` toggle. Lift `DraftRole[]` state into `PostReview` so expanding, editing, collapsing, or switching `Review source` never loses unsaved edits or save confirmations.
+   - **Why:** Lets users scan dozens of 24-hour postings rapidly while preserving Almanac's human-in-the-loop evidence review and explicit per-role save flow inside the expandable dropdown.
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** ScrapeCreators `/twitter/search-posts` costs `$0.00188/call` (up from AnyAPI's `$0.00048/call`, bringing a full 8-channel batch to `$0.02466` — still well under the `$0.05` safety cap) and relies on Google-indexed X posts (`after:YYYY-MM-DD`, day-granularity upstream with exact 24h post-fetch filtering).
+- **Revisit if:** Users request toggling back to 3-day or 7-day search windows on `/jobs`, or if ScrapeCreators adds sub-day timestamp query parameters.
+
+---
+
+## ADR-018: Sunlit Meadow Wallpaper, Bright Frosted Glass UI, Clipped Scroll Shell & From-Zero Micro-Interactions
+
+- **Status:** Accepted
+- **Context:** After adding dashboard/screen data-visualization strips, the user supplied a sunlit impressionist oil painting (`Bg1.jpg` → `public/bg-meadow.jpg`) to serve as Almanac's ambient background with a frosted **glass UI** layered over it. Live desktop inspection revealed four concrete UX/engineering issues:
+  1. **Zero blur in Chromium / Edge WebView2:** Declaring standard `backdrop-filter` *before* `-webkit-backdrop-filter` caused Tailwind v4's LightningCSS optimizer to drop standard `backdrop-filter` from the compiled CSS bundle, leaving Windows Edge WebView2 with `0px` blur and low contrast over dark foliage.
+  2. **Misaligned grid rails & vertical dead space:** `Strip` in `overviews.tsx` applied `PAGE_CONTAINER_CLASS` inside `Dashboard`'s own `PAGE_CONTAINER_CLASS` (and `cn()` does not merge Tailwind padding classes), indenting the top KPI row inward, while `NeedsYou` beside `Calendar` left a large empty gap above `BriefingPanels`.
+  3. **Cards scrolling behind `PageBar` / sidebar:** Because the window itself scrolled while `PageBar` was `position: sticky` over a transparent `.almanac-main`, scrolling cards slid visibly underneath the translucent Good Morning bar and sidebar gap.
+  4. **Static page loads:** Route transitions lacked immediate frosted shimmer skeletons and charts/KPIs appeared statically instead of animating from zero.
+
+### Decisions & Rationale
+
+1. **Bright Frosted Glass + Mandatory `-webkit-backdrop-filter` Before `backdrop-filter` (`globals.css`)**
+   - **Decision:** Always declare `-webkit-backdrop-filter` **before** unprefixed `backdrop-filter` in CSS so LightningCSS emits both declarations in production chunks. Raise frosted glass surfaces to luminous bright glass (`48%–52%` light / `52%–56%` dark) with real optical frosting (`blur(26px–34px) saturate(185%–195%) brightness(1.06)`), subtle outer hairlines (`0 0 0 0.5px rgb(10 28 18 / 0.08)`), deep botanical ink (`#07120c`, `#1e3328`), and darker `--color-mint-text` (`light-dark(#046c4e, #3cd9b3)`), while keeping the meadow wallpaper veil `transparent` in light mode.
+   - **Why:** Restores genuine GPU backdrop blur in Windows WebView2 and ensures WCAG-grade readability over both bright clouds and dark tree shadows without adding a flat milky overlay over the painting.
+
+2. **Viewport-Locked Shell + Clipped `.almanac-scroll-body` + Unified Grid Rail (`globals.css`, `page-header.tsx`, `dashboard.tsx`, `overviews.tsx`, all `(app)/` screens)**
+   - **Decision:** Lock `.almanac-shell` to `height: 100dvh; overflow: hidden;` on `@media screen` (reset in `@media print`) and extend `PageHeader` to accept `children` rendered inside `.almanac-scroll-body` (`min-h-0 flex-1 overflow-y-auto scrollbar-subtle`, `margin-top: 12px` in glass mode) strictly below a pinned `shrink-0` `PageBar`. Align `.almanac-pagebar-wrap` and all screen containers to the same `PAGE_CONTAINER_CLASS` (`max-w-[1440px] px-4 sm:px-6 lg:px-8`), add `inset={false}` to `Strip` for `DashboardOverview` (preventing double horizontal padding), and stack `NeedsYou` + `BriefingPanels` in the left column beside sticky `Calendar` on the Dashboard.
+   - **Why:** Guarantees scrolled cards clip cleanly below the Good Morning / page bar and never overlap behind the navbar or header, eliminates random horizontal/vertical gaps, and preserves zero horizontal shift across tab/route switches.
+
+3. **Immediate Frosted Shimmer Skeletons & From-Zero Chart/KPI Micro-Interactions (`screen-skeleton.tsx`, `overviews.tsx`, `animated-number.tsx`, `charts.tsx`, `activity-chart.tsx`, `funnel-chart.tsx`, `morning-briefing.tsx`)**
+   - **Decision:** Remove the 150ms skeleton entry delay, style route `loading.tsx` and `<Suspense fallback={<OverviewSkeleton />}>` blocks with `.almanac-shimmer` frosted light-sweep gradients matching the exact pinned-bar + grid geometry, and animate KPI numbers (`AnimatedNumber`), rising bars (`.almanac-bar-rise`), expanding horizontal/funnel bars (`.almanac-bar-expand`), sweeping progress rings (`.almanac-ring-draw`), and heatstrips (`.almanac-heat-pop`) starting from zero under `prefers-reduced-motion: no-preference`.
+   - **Why:** Makes page loads feel immediate, responsive, and tactile while staying 100% SSR-safe and respectful of reduced-motion preferences.
+
+4. **Strict Screen-Only & Shell-Scoped Isolation + Sidebar `Glass / Solid` Toggle**
+   - **Decision:** Mount `.almanac-wallpaper` only in `(app)/layout.tsx` and `login/page.tsx` (never `/print/*`), wrap all glass and viewport-lock overrides inside `@media screen` (with explicit `@media print` resets), support `@media (prefers-reduced-transparency: reduce)`, and keep the cookie-persisted `SurfaceToggle` (`dossier_surface = "glass" | "solid"`, defaulting to `"glass"`) in the sidebar.
+   - **Why:** Guarantees zero regression on PDF export (`/print/base`, `/print/[doc]/[id]`), zero SSR flash, OS accessibility compliance, and an instant one-click toggle to solid monochrome mode.
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** Multi-layer `backdrop-filter` blur adds modest GPU compositing cost on large scrolling pages compared to flat opaque surfaces, viewport-locked scrolling requires every `(app)/` screen to wrap its body in `<PageHeader>{body}</PageHeader>` (or `.almanac-scroll-body`), and bundling `public/bg-meadow.jpg` adds ~430 KB to the desktop sidecar.
+- **Revisit if:** Users want a wallpaper picker in Settings (multiple curated backgrounds or custom local wallpaper upload stored in `<DOSSIER_DATA_DIR>`).
+
+---
+
+## ADR-019: Native In-App Auto-Updater, Authenticated Loopback Control Bridge & Safe Pre-Install Teardown
+
+- **Status:** Accepted (extends ADR-005 & ADR-008)
+- **Context:** Before installing Almanac Desktop as a permanent Windows `.exe`, both the maintainer and end users need seamless in-app updates without manually uninstalling/reinstalling on every release. Pushing a new release must automatically highlight an **Update** button with a notification dot inside the app and allow one-click in-place upgrading. Two Option C desktop constraints complicate naïve Tauri updater setups:
+  1. **WebView origin & strict CSP:** The main window navigates to `http://127.0.0.1:<app_port>` with `withGlobalTauri: false` and `connect-src 'self'`. Opening Tauri IPC to remote loopback URLs would weaken `ADR-005` and collide with WebView2 CSP (`http://ipc.localhost`).
+  2. **Windows binary file locks & PostgreSQL WAL integrity:** Because Almanac supervises bundled `resources/sidecar/bin/node.exe` and embedded PostgreSQL (`postgres.exe`), invoking an NSIS upgrade while those child processes are alive causes Windows file-lock failures or unclean database shutdowns.
+
+### Decisions & Rationale
+
+1. **Authenticated Ephemeral Loopback Control Bridge (`src-tauri/src/control.rs` ↔ `/api/desktop/update`)**
+   - **Decision:** Keep `withGlobalTauri: false` and `connect-src 'self'` completely intact. Tauri binds an ephemeral loopback-only listener (`127.0.0.1:0`) authenticated by a per-boot 256-bit OS-CSPRNG bearer token (`DOSSIER_DESKTOP_CONTROL_PORT` / `DOSSIER_DESKTOP_CONTROL_TOKEN`) injected into the Next.js sidecar environment. The session-protected `/api/desktop/update` route proxies status, manual checks, and install triggers over localhost.
+   - **Why:** Preserves defense-in-depth security (both HttpOnly JWE cookie AND constant-time 256-bit bearer token required), adds zero frontend Tauri SDK bundle bloat, and makes updater UI 100% testable with standard HTTP mocks.
+
+2. **Signed `tauri-plugin-updater` Primary Path + Anti-Downgrade GitHub Releases Fallback (`src-tauri/src/updater.rs`)**
+   - **Decision:** Configure `tauri-plugin-updater` (`bundle.createUpdaterArtifacts: true`, Ed25519 minisign `pubkey`, `endpoints: ["https://github.com/Arya-shivam/dossier/releases/latest/download/latest.json"]`, Windows `installMode: "passive"`). Run a quiet background check 12 seconds after boot and every 4 hours thereafter, plus manual triggers from the Sidebar Update Dialog and System Tray (**Check for Updates…**). If `latest.json` returns 404 (unsigned beta release before `TAURI_SIGNING_PRIVATE_KEY` is configured), fall back to `api.github.com/repos/Arya-shivam/dossier/releases/latest` and strictly allow installer assets hosted under `https://github.com/Arya-shivam/dossier/releases/download/`. If `latest.json` is present and fails Ed25519 signature verification, refuse to downgrade and surface the verification error.
+   - **Why:** Delivers cryptographic Ed25519 supply-chain verification by default while still functioning out-of-the-box for unsigned releases without risking downgrade attacks.
+
+3. **Two-Phase Download-Then-Teardown Windows Upgrade Choreography**
+   - **Decision:** Always download and verify the update *while Almanac stays live*. Only after download + signature verification succeed does Rust broadcast `status: "installing"`, wait `500ms` so the UI displays a calm restart banner, run `stop_managed_runtime()` (`sidecar.stop()` → `pg_ctl stop -m fast`), and launch the passive NSIS installer (`/P /R` on fallback) before calling `app.exit(0)`.
+   - **Why:** Failed downloads or offline hiccups never interrupt the user's running workspace, while successful upgrades guarantee zero locked binaries, zero PostgreSQL WAL corruption, and 100% preservation of `%APPDATA%\me.aien.dossier\pgdata`.
+
+4. **Highlighted Sidebar Update Button with Animated Notification Dot (`src/app/(app)/update-button.tsx`) & Automated Live Releases**
+   - **Decision:** Add `DesktopUpdateButton` to the desktop sidebar footer (matching `SurfaceToggle`/`ThemeToggle` geometry with zero layout shift) that highlights with a frosted accent ring, animated emerald notification dot (visible in both expanded and collapsed sidebar states), and version pill (`vX.Y.Z`) whenever a newer release exists. Clicking opens a frosted glass Radix Dialog with release notes, verification badge, live progress bar, and one-click **Update & Restart**. Update `.github/workflows/desktop-release.yml` to publish live releases (`releaseDraft: false`), conditionally sign updater artifacts when `TAURI_SIGNING_PRIVATE_KEY` is present, and provide `scripts/bump-version.mjs` (`npm run desktop:version`) + `scripts/build-desktop.mjs` (`npm run desktop:build`).
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** While `TAURI_SIGNING_PRIVATE_KEY` secures in-app updater verification at `$0/month`, Windows SmartScreen may still prompt once on first install until an Authenticode / Azure Trusted Signing certificate is added (ADR-008). Additionally, the unsigned GitHub Releases fallback path on macOS opens the release page rather than self-replacing `.app` bundles (signed `latest.json` handles macOS self-updates automatically).
+- **Revisit if:** Adding release channels (`stable` vs `beta` prerelease opt-in in Settings → About) or Windows Authenticode code signing.
+
+---
+
+## ADR-020: 1-Click Native WebView2 X Session Capture for Automatic Bookmark Sync
+
+- **Status:** Accepted
+- **Context:** Live Windows verification of Field Theory (`fieldtheory@1.3.22`) bookmark syncing uncovered two OS-level Chrome blockers and four Almanac bugs:
+  1. **Windows Chrome cookie lock & App-Bound Encryption (`v20`):** While Chrome is open on Windows, Chrome holds an exclusive `EBUSY` lock on `Network\Cookies`. Even when Chrome is closed, Chrome 127+ encrypts cookies with `app_bound_encrypted_key` (`v20`), which only Chrome's privileged SYSTEM service (`GoogleChromeElevationService`) can decrypt — breaking `fieldtheory`'s automatic Chrome cookie extractor (`v10`-only).
+  2. **Silent failure masking & JSONL parsing bugs in `src/lib/bookmarks/sync.ts`:** Failed CLI runs (`cliRan: false`) were silently swallowed whenever a stale `bookmarks.jsonl` already existed; `parseFieldTheoryLine()` missed `postedAt`/`syncedAt` (Field Theory GraphQL sets `bookmarkedAt: null`), stamping all imported bookmarks with `new Date()`; and `.slice(-250)` took the oldest items from newest-first JSONL files.
+
+### Decisions & Rationale
+
+1. **Native Tauri WebView2 `Connect X` Flow (`src-tauri/src/x_auth.rs`, `control.rs`, `desktop-x-auth.ts`, `/api/desktop/x-auth`, `ConnectXButton`)**
+   - **Decision:** Reuse the authenticated loopback control bridge (ADR-019) to expose `/x-auth/*` routes. Clicking **Connect X** opens a native Tauri WebView2 window directly to `https://x.com/i/flow/login`. Once X redirects off login/SSO routes with both `ct0` and `auth_token` cookies present, Rust captures them natively via `WebviewWindow::cookies_for_url` (which reads `HttpOnly` cookies cleanly), closes the login window, and hands them once over `127.0.0.1` to Next.js for AES-256-GCM storage (`xCookieCt0Enc`, `xCookieAuthTokenEnc`, excluded from data exports). Raw cookies never reach the React client.
+   - **Why:** Eliminates both Windows Chrome `EBUSY`/App-Bound failures and manual DevTools cookie pasting. Because WebView2 persists the X session across windows, `syncXBookmarks()` can also silently refresh rotated cookies via `GET /x-auth/cookies` (zero popup) and automatically retry once on auth expiry.
+
+2. **Fix GraphQL Timestamp Parsing, Newest-First Selection & Visible CLI Warnings (`src/lib/bookmarks/sync.ts`)**
+   - **Decision:** Fall back to `postedAt`/`syncedAt` in `parseFieldTheoryLine()`, sort newest-first in `selectBookmarksForSync()` before slicing `250`/`500`, forward non-`Default` Chrome profiles via `--chrome-profile-directory` when cookies aren't saved, redact `--cookies` tokens from all error output, and surface `cliWarning` in sync toasts, `/bookmarks`, `DailyDigest.meta`, and `nightlyLastProblem`.
+   - **Why:** Ensures bookmark dates and weekly counts are accurate, newest bookmarks are never dropped past 250 items, and sync failures are never masked as a green sync.
+
+### Trade-offs & Revisit Trigger
+- **Trade-off:** Requires one initial sign-in inside Almanac's native X window on Windows (since Chrome's OS-level v20 App-Bound Encryption intentionally blocks external cookie readers). Manual `ct0`/`auth_token` paste remains available under an **Advanced** disclosure for non-desktop installs.
+- **Revisit if:** X lowers free-tier OAuth v2 API bookmark read limits/pricing enough to use standard OAuth without a developer subscription.
+
+
+
+
+
 
 
 

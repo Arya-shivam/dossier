@@ -36,8 +36,22 @@ export async function DashboardCalendar({ date, now }: { date: unknown; now: Dat
 /** Its place while Google answers. */
 export function CalendarSkeleton() {
   return (
-    <div role="status" className="h-[440px] rounded-panel bg-track">
+    <div role="status" className="almanac-shimmer flex h-[430px] flex-col gap-4 rounded-panel border border-line-card bg-card p-5">
       <span className="sr-only">Loading your calendar…</span>
+      <div className="h-4 w-20 rounded-control bg-track" />
+      <div className="flex items-center justify-between">
+        <div className="size-6 rounded-full bg-track" />
+        <div className="h-5 w-32 rounded-control bg-track" />
+        <div className="size-6 rounded-full bg-track" />
+      </div>
+      <div className="grid grid-cols-7 gap-2 pt-2">
+        {Array.from({ length: 35 }, (_, i) => (
+          <div key={i} className="mx-auto size-7 rounded-full bg-track" />
+        ))}
+      </div>
+      <div className="mt-auto border-t border-line pt-3">
+        <div className="h-4 w-40 rounded-control bg-track" />
+      </div>
     </div>
   );
 }

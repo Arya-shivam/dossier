@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpDown, Globe2, KeyRound, Loader2 } from "lucide-react";
+import { ArrowUpDown, ChevronDown, Clock, ExternalLink, Globe2, KeyRound, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useId, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 
@@ -10,7 +10,7 @@ import { Button, buttonClassName } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import type { DiscoveredOpportunity, DiscoverySource } from "@/lib/discovery";
-import { matchesRecencyFilter, postedAgeInfo, sortPostingsByRecency, type RecencyFilter } from "@/lib/job-search/search";
+import { matchesRecencyFilter, postedAgeInfo, sortPostingsByRecency } from "@/lib/job-search/search";
 import type { ProfileKeywordSource } from "@/lib/job-search/profile-keywords";
 import { JOB_KEY_UNREADABLE, MONID_KEY_URL, type JobKeyState } from "@/lib/job-search/sources";
 import { MONID_CHANNELS, monidJobsInputSchema, type MonidJobSearchInput, type MonidJobsQuote, type MonidJobsSearch } from "@/lib/monid-job-search";
@@ -19,7 +19,7 @@ import { suggestMonidRoles } from "@/lib/monid-x-posts";
 import { getMonidQuote, runMonidSearch, saveMonidApiKey, saveMonidOpportunity } from "./monid-actions";
 
 const destinationLabels = { form: "Application form", careers: "Application link", dm: "Direct message" } as const;
-const evidenceLabels = { post: "Original post", job: "Job listing", "search-result": "Indexed search snippet" } as const;
+const evidenceLabels = { post: "Original post", job: "Job listing", "search-result": "Indexed snippet" } as const;
 const sourceLabels: Record<DiscoverySource, string> = {
   x: "X", linkedin: "LinkedIn", indeed: "Indeed", careers: "Company careers",
   greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", "job-portal": "Job portal",
@@ -28,6 +28,9 @@ const money = (amount: number) => `$${amount.toFixed(6).replace(/0+$/, "").repla
 type ReviewQuote = MonidJobsQuote & { dailyCostUsd: number; runsPerDay: number; input: MonidJobSearchInput; usedProfileFallback?: boolean };
 const postKey = (post: DiscoveredOpportunity) => `${post.source}:${post.externalId}`;
 type MonidSortOrder = "recent" | "original";
+
+const withinLast24hOrIndexed = (postedAt: string | undefined, now: Date) =>
+  !postedAt || matchesRecencyFilter(postedAt, now, "24h");
 
 /** Evidence remains local to this review screen until a person explicitly saves a role. */
 export function MonidJobsScreen({
@@ -55,7 +58,6 @@ export function MonidJobsScreen({
   const [quote, setQuote] = useState<ReviewQuote | null>(null);
   const [search, setSearch] = useState<(MonidJobsSearch & { query: string; reviewKey: number }) | null>(null);
   const [reviewSource, setReviewSource] = useState<DiscoverySource | "all">("all");
-  const [recencyFilter, setRecencyFilter] = useState<RecencyFilter>("all");
   const [sortBy, setSortBy] = useState<MonidSortOrder>("recent");
   const [visibleCount, setVisibleCount] = useState(10);
   const [mountedIds, setMountedIds] = useState<Set<string>>(() => new Set());
@@ -168,10 +170,11 @@ export function MonidJobsScreen({
           setError(result.error);
           return;
         }
-        const ordered = sortPostingsByRecency(result.data.posts);
+        const refreshedAt = new Date();
+        const freshPosts = result.data.posts.filter((post) => withinLast24hOrIndexed(post.postedAt, refreshedAt));
+        const ordered = sortPostingsByRecency(freshPosts);
         setSearch({ ...result.data, query: approved.input.query, reviewKey: ++reviewKey.current });
         setReviewSource("all");
-        setRecencyFilter("all");
         setSortBy("recent");
         setVisibleCount(10);
         setMountedIds(new Set(ordered.slice(0, 10).map(postKey)));
@@ -181,31 +184,33 @@ export function MonidJobsScreen({
     });
   };
 
-  const orderedPosts = useMemo(() => {
+  const recentPosts = useMemo(() => {
     if (!search) return [];
-    return sortBy === "recent" ? sortPostingsByRecency(search.posts) : search.posts;
-  }, [search, sortBy]);
+    return search.posts.filter((post) => withinLast24hOrIndexed(post.postedAt, now));
+  }, [search, now]);
+
+  const orderedPosts = useMemo(() => {
+    return sortBy === "recent" ? sortPostingsByRecency(recentPosts) : recentPosts;
+  }, [recentPosts, sortBy]);
 
   const filteredPosts = useMemo(
     () =>
       orderedPosts.filter((post) => {
         if (reviewSource !== "all" && post.source !== reviewSource) return false;
-        if (!matchesRecencyFilter(post.postedAt, now, recencyFilter)) return false;
         return true;
       }),
-    [orderedPosts, reviewSource, recencyFilter, now],
+    [orderedPosts, reviewSource],
   );
 
   const displayedIds = useMemo(() => new Set(filteredPosts.slice(0, visibleCount).map(postKey)), [filteredPosts, visibleCount]);
 
-  const applyView = (source: DiscoverySource | "all", recency: RecencyFilter, sort: MonidSortOrder, count: number) => {
+  const applyView = (source: DiscoverySource | "all", sort: MonidSortOrder, count: number) => {
     setReviewSource(source);
-    setRecencyFilter(recency);
     setSortBy(sort);
     setVisibleCount(count);
-    const base = search ? (sort === "recent" ? sortPostingsByRecency(search.posts) : search.posts) : [];
+    const base = sort === "recent" ? sortPostingsByRecency(recentPosts) : recentPosts;
     const next = base
-      .filter((post) => (source === "all" || post.source === source) && matchesRecencyFilter(post.postedAt, now, recency))
+      .filter((post) => source === "all" || post.source === source)
       .slice(0, count);
     // Keep visited cards mounted so filtering never loses unsaved edits or save confirmations.
     setMountedIds((current) => new Set([...current, ...next.map(postKey)]));
@@ -219,12 +224,11 @@ export function MonidJobsScreen({
         : "profile role";
 
   return (
-    <>
-      <PageHeader
-        title="Monid job search"
-        description="Search hiring posts, job listings and indexed careers pages; review the evidence before saving a role."
-        actions={<Link href="/jobs/opportunities" className={buttonClassName("secondary", "sm")}>Opportunities</Link>}
-      />
+    <PageHeader
+      title="Monid job search"
+      description="Search hiring posts, job listings and indexed careers pages from the last 24 hours; review the evidence before saving a role."
+      actions={<Link href="/jobs/opportunities" className={buttonClassName("secondary", "sm")}>Opportunities</Link>}
+    >
       <PageContainer>
         <section className="flex flex-col gap-6" aria-label="Monid job discovery">
           {!isConfigured && (
@@ -302,7 +306,7 @@ export function MonidJobsScreen({
                 onChange={(event) => { setCountry(event.target.value); invalidateQuote(); }} placeholder="in, gb or us" hint="Two-letter code. Defaults to us when blank." />
             </fieldset>
             <fieldset disabled={!isConfigured || pending} className="flex flex-col gap-3 border-t border-line pt-4">
-              <legend className="mb-1 text-sm font-semibold text-ink">Search channels · up to 10 results per selected channel</legend>
+              <legend className="mb-1 text-sm font-semibold text-ink">Search channels · last 24 hours · up to 10 results per selected channel</legend>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 {MONID_CHANNELS.map((channel) => {
                   const checked = sources.includes(channel.id);
@@ -341,7 +345,7 @@ export function MonidJobsScreen({
                 )}
               </Button>
             </div>
-            <p className="text-meta text-muted">X, LinkedIn and Indeed use dedicated search providers. Company careers, Greenhouse, Lever, Ashby and other portals use indexed web search, not direct coverage of every employer. Results may be partial indexed snippets, not full descriptions or guaranteed open vacancies.</p>
+            <p className="text-meta text-muted">Every channel requests postings from the last 24 hours only. X, LinkedIn and Indeed use dedicated search providers; company careers, Greenhouse, Lever, Ashby and other portals use 24-hour indexed web search, not direct coverage of every employer.</p>
             <p className="text-meta text-muted">The quote is checked again before spending and must not exceed your approval or $0.05 USD. Actual charges are shown separately; upstream billing can differ. No automatic paid retries or pagination. Saving creates an opportunity, never an application, email or submission.</p>
             {error && <p role="alert" className="text-sm font-medium text-error">{error}</p>}
           </form>
@@ -388,7 +392,7 @@ export function MonidJobsScreen({
 
           {/* Clean flat search loader for Monid */}
           {pending && operation === "search" && (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line-card bg-card px-5 py-3.5">
                 <div className="flex items-center gap-3">
                   <Loader2 size={16} className="shrink-0 animate-spin text-ink" />
@@ -396,7 +400,7 @@ export function MonidJobsScreen({
                     <span className="text-sm font-semibold text-ink">
                       Searching {sources.length} Monid channels{query ? ` for “${query}”` : ""}…
                     </span>
-                    <span className="text-meta text-muted">Collecting results across selected boards and sorting newest first</span>
+                    <span className="text-meta text-muted">Collecting last-24-hour postings across selected boards and sorting newest first</span>
                   </div>
                 </div>
                 <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
@@ -404,23 +408,25 @@ export function MonidJobsScreen({
                   Searching
                 </span>
               </div>
-              <div aria-hidden="true" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div aria-hidden="true" className="flex flex-col gap-2.5">
                 {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="flex animate-pulse flex-col gap-3 rounded-card border border-line-card bg-card p-5">
-                    <div className="flex gap-3">
-                      <div className="h-3.5 w-24 rounded bg-hover" />
-                      <div className="h-3.5 w-20 rounded bg-hover" />
+                  <div key={i} className="flex animate-pulse items-center justify-between gap-4 rounded-card border border-line-card bg-card px-4 py-3.5">
+                    <div className="flex min-w-0 flex-1 flex-col gap-2">
+                      <div className="flex gap-2">
+                        <div className="h-3 w-20 rounded bg-hover" />
+                        <div className="h-3 w-16 rounded bg-hover" />
+                      </div>
+                      <div className="h-4 w-2/3 rounded bg-hover" />
+                      <div className="h-3 w-1/2 rounded bg-hover" />
                     </div>
-                    <div className="h-5 w-3/4 rounded bg-hover" />
-                    <div className="h-4 w-1/2 rounded bg-hover" />
-                    <div className="h-12 w-full rounded bg-hover" />
+                    <div className="h-9 w-28 shrink-0 rounded-control bg-hover" />
                   </div>
                 ))}
               </div>
             </div>
           )}
 
-          <p role="status" className="sr-only">{pending ? operation === "search" ? "Searching selected channels. This may spend Monid credits." : "Getting free current quotes." : search ? `${search.posts.length} results in the last completed search.` : ""}</p>
+          <p role="status" className="sr-only">{pending ? operation === "search" ? "Searching selected channels. This may spend Monid credits." : "Getting free current quotes." : search ? `${recentPosts.length} results from the last 24 hours in the last completed search.` : ""}</p>
           <div className={cn("flex flex-col gap-5", pending && operation === "search" && "opacity-45")} aria-busy={pending && operation === "search" || undefined}>
             {search ? (
               <>
@@ -428,7 +434,7 @@ export function MonidJobsScreen({
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h2 id={resultHeadingId} className="font-serif text-section text-ink">Opportunities to review</h2>
                     <p className="break-words text-sm text-muted">
-                      <strong className="text-ink tabular-nums">{search.posts.length}</strong> {search.posts.length === 1 ? "result" : "results"} for “{search.query}” · {search.costIncomplete ? "Known charges" : "Actual search cost"}: <span className="font-medium text-ink tabular-nums">{money(search.costUsd)} USD</span> · Quoted: <span className="tabular-nums">{money(search.quotedCostUsd)} USD</span>
+                      <strong className="text-ink tabular-nums">{recentPosts.length}</strong> {recentPosts.length === 1 ? "result" : "results"} in the last 24h for “{search.query}” · {search.costIncomplete ? "Known charges" : "Actual search cost"}: <span className="font-medium text-ink tabular-nums">{money(search.costUsd)} USD</span> · Quoted: <span className="tabular-nums">{money(search.quotedCostUsd)} USD</span>
                     </p>
                   </div>
                   {search.costIncomplete && <p role="alert" className="text-sm text-error">Some charges are unknown. The known total is not the final cost; check the Monid run history before another paid search.</p>}
@@ -442,9 +448,9 @@ export function MonidJobsScreen({
                       </li>
                     ))}
                   </ul>
-                  <p className="text-xs text-muted">Evidence is a search snapshot, not verification that a vacancy is still open. Unsaved results are not kept after leaving this screen.</p>
+                  <p className="text-xs text-muted">Evidence is a search snapshot, not verification that a vacancy is still open. Expand any job with View details to read full text and save roles. Unsaved results are not kept after leaving this screen.</p>
 
-                  {!!search.posts.length && (
+                  {!!recentPosts.length && (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-y border-line py-2.5 text-sm">
                       <div className="flex flex-wrap items-center gap-3">
                         <label className="flex items-center gap-2 text-meta font-medium text-muted">
@@ -452,45 +458,21 @@ export function MonidJobsScreen({
                           <span>Review source</span>
                           <select
                             value={reviewSource}
-                            onChange={(event) => applyView(event.target.value as DiscoverySource | "all", recencyFilter, sortBy, 10)}
+                            onChange={(event) => applyView(event.target.value as DiscoverySource | "all", sortBy, 10)}
                             className="rounded-control border border-line-field bg-input px-2.5 py-1 text-xs font-medium text-ink"
                           >
                             <option value="all">All sources</option>
-                            {MONID_CHANNELS.filter((channel) => search.posts.some((post) => post.source === channel.id)).map((channel) => (
+                            {MONID_CHANNELS.filter((channel) => recentPosts.some((post) => post.source === channel.id)).map((channel) => (
                               <option key={channel.id} value={channel.id}>{channel.label}</option>
                             ))}
                           </select>
                         </label>
 
-                        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter Monid results by posted time">
-                          {(
-                            [
-                              { id: "all", label: "All" },
-                              { id: "24h", label: "≤ 24h" },
-                              { id: "3d", label: "≤ 3d" },
-                              { id: "7d", label: "≤ 7d" },
-                            ] as const
-                          ).map((chip) => {
-                            const active = recencyFilter === chip.id;
-                            return (
-                              <button
-                                key={chip.id}
-                                type="button"
-                                aria-pressed={active}
-                                onClick={() => applyView(reviewSource, chip.id, sortBy, 10)}
-                                className={cn(
-                                  "inline-flex items-center gap-1.5 rounded-control px-2.5 py-1 text-xs transition-colors",
-                                  active
-                                    ? "bg-selected font-semibold text-ink"
-                                    : "font-medium text-muted hover:bg-hover hover:text-ink",
-                                )}
-                              >
-                                {chip.id === "24h" && active && <span className="size-1.5 rounded-full bg-fresh" aria-hidden="true" />}
-                                {chip.label}
-                              </button>
-                            );
-                          })}
-                        </div>
+                        <span className="inline-flex items-center gap-1.5 rounded-control bg-selected px-2.5 py-1 text-xs font-semibold text-ink">
+                          <span className="size-1.5 rounded-full bg-fresh" aria-hidden="true" />
+                          <Clock size={12} aria-hidden="true" />
+                          <span>Last 24 hours only</span>
+                        </span>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-3 text-meta">
@@ -500,8 +482,8 @@ export function MonidJobsScreen({
                           <select
                             aria-label="Sort Monid results"
                             value={sortBy}
-                            onChange={(event) => applyView(reviewSource, recencyFilter, event.target.value as MonidSortOrder, visibleCount)}
-                            className="rounded-control border border-line-field bg-input px-2 py-1 text-xs font-medium text-ink"
+                            onChange={(event) => applyView(reviewSource, event.target.value as MonidSortOrder, visibleCount)}
+                            className="rounded-control border border-line-field bg-input px-2.5 py-1 text-xs font-medium text-ink"
                           >
                             <option value="recent">Newest posted first</option>
                             <option value="original">Original order</option>
@@ -512,111 +494,266 @@ export function MonidJobsScreen({
                     </div>
                   )}
                 </div>
-                {!search.posts.length ? (
-                  <p className="rounded-card border border-line-card bg-card p-5 text-sm text-muted">{search.runs.some((run) => run.error) ? "No reviewable results were returned. Review the channel failures above." : "No results matched this query."} Change your search and get a new quote before another paid run.</p>
+                {!recentPosts.length ? (
+                  <p className="rounded-card border border-line-card bg-card p-5 text-sm text-muted">
+                    {search.runs.some((run) => run.error)
+                      ? "No reviewable results were returned. Review the channel failures above."
+                      : search.posts.length > 0
+                        ? "No results from the last 24 hours matched this query."
+                        : "No results matched this query."}{" "}
+                    Change your search and get a new quote before another paid run.
+                  </p>
                 ) : (
                   <>
-                    <ul key={search.reviewKey} className="grid grid-cols-1 gap-4 xl:grid-cols-2" aria-labelledby={resultHeadingId}>
+                    <ul key={search.reviewKey} className="flex flex-col gap-2.5" aria-labelledby={resultHeadingId}>
                       {orderedPosts.filter((post) => mountedIds.has(postKey(post))).map((post) => <PostReview key={postKey(post)} post={post} now={now} hidden={!displayedIds.has(postKey(post))} />)}
                     </ul>
-                    {visibleCount < filteredPosts.length && <Button variant="secondary" className="self-start" onClick={() => applyView(reviewSource, recencyFilter, sortBy, visibleCount + 10)}>Show more results · no new search</Button>}
+                    {visibleCount < filteredPosts.length && <Button variant="secondary" className="self-start" onClick={() => applyView(reviewSource, sortBy, visibleCount + 10)}>Show more results · no new search</Button>}
                   </>
                 )}
               </>
-            ) : !pending ? <p className="rounded-card border border-line-card bg-card p-5 text-sm text-muted">Get a free current quote, then approve a search across your selected channels. Review the source and published destinations, edit provider-supplied role facts, and save each role separately. Nothing is saved automatically.</p> : null}
+            ) : !pending ? <p className="rounded-card border border-line-card bg-card p-5 text-sm text-muted">Get a free current quote, then approve a search across your selected channels. Results are filtered to the last 24 hours; expand any job with View details to inspect source evidence, edit provider-supplied facts, and save roles. Nothing is saved automatically.</p> : null}
           </div>
         </section>
       </PageContainer>
-    </>
+    </PageHeader>
   );
 }
 
+type DraftRole = {
+  id: number;
+  title: string;
+  company: string;
+  location: string;
+  savedId?: string;
+  dismissed?: boolean;
+};
+
 function PostReview({ post, now, hidden }: { post: DiscoveredOpportunity; now: Date; hidden: boolean }) {
-  const [roles, setRoles] = useState(() => {
+  const [expanded, setExpanded] = useState(false);
+  const [roles, setRoles] = useState<DraftRole[]>(() => {
     const titles = post.title ? [post.title] : post.source === "x" ? suggestMonidRoles({ ...post, postId: post.externalId }) : [];
-    return (titles.length ? titles : [""]).map((title, index) => ({ id: index, title }));
+    return (titles.length ? titles : [""]).map((title, index) => ({
+      id: index,
+      title,
+      company: post.company ?? "",
+      location: post.location ?? "",
+    }));
   });
   const nextRoleId = useRef(roles.length);
   const headingId = useId();
+  const detailsId = useId();
   const targets = post.targets ?? [];
+  const primaryApplyTarget = targets.find((target): target is Extract<typeof target, { url: string }> => target.kind === "form" || target.kind === "careers");
   const age = postedAgeInfo(post.postedAt, now);
+  const savedCount = roles.filter((role) => Boolean(role.savedId)).length;
+  const previewText = post.text.replace(/\s+/g, " ").trim();
+
+  const updateRole = (id: number, patch: Partial<DraftRole>) => {
+    setRoles((current) => current.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)));
+  };
 
   return (
     <li hidden={hidden} className="min-w-0">
-      <article aria-labelledby={headingId} className="flex h-full flex-col gap-4 rounded-card border border-line-card bg-card p-5">
-        <div className="flex flex-col gap-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <article aria-labelledby={headingId} className="overflow-hidden rounded-card border border-line-card bg-card transition-colors hover:border-line-strong">
+        <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
                 <span className="size-1.5 rounded-full bg-office" aria-hidden="true" />
                 <span>{sourceLabels[post.source]}</span>
               </span>
               <span className="text-faint" aria-hidden="true">·</span>
-              <span className="text-muted">Fetched via Monid</span>
-              <span className="text-faint" aria-hidden="true">·</span>
               <span className="text-muted">{evidenceLabels[post.evidenceKind]}</span>
+              <span className="text-faint" aria-hidden="true">·</span>
+              {post.postedAt ? (
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1.5",
+                    age.freshness === "fresh" ? "font-semibold text-fresh" : "text-muted",
+                  )}
+                >
+                  {age.freshness === "fresh" && <span className="size-1.5 rounded-full bg-fresh" aria-hidden="true" />}
+                  <time dateTime={post.postedAt}>{age.label}</time>
+                </span>
+              ) : (
+                <span className="text-muted">Last 24h · indexed</span>
+              )}
+              {savedCount > 0 && (
+                <>
+                  <span className="text-faint" aria-hidden="true">·</span>
+                  <span className="font-semibold text-fresh">Saved ({savedCount})</span>
+                </>
+              )}
             </div>
-            {post.postedAt ? (
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5",
-                  age.freshness === "fresh" ? "font-semibold text-fresh" : "text-muted",
-                )}
-              >
-                {age.freshness === "fresh" && <span className="size-1.5 rounded-full bg-fresh" aria-hidden="true" />}
-                <time dateTime={post.postedAt}>{age.label}</time>
-              </span>
-            ) : (
-              <span className="text-muted">Publication time not supplied</span>
+            <h3 id={headingId} className="truncate text-sm font-semibold text-ink">
+              {post.title || post.author || "Title and author not supplied"}
+            </h3>
+            <p className="truncate text-xs font-medium text-muted">
+              {[post.company, post.location, post.author].filter(Boolean).join(" · ") || "No company, location or author supplied"}
+            </p>
+            {previewText && (
+              <p className="line-clamp-1 text-xs text-muted">{previewText}</p>
             )}
           </div>
-          <h3 id={headingId} className="text-card text-ink">{post.title || post.author || "Title and author not supplied"}</h3>
-          <p className="text-sm font-medium text-muted">{[post.company, post.location, post.author].filter(Boolean).join(" · ") || "No company, location or author supplied"}</p>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-meta">
-            <a href={post.sourceUrl} target="_blank" rel="noopener noreferrer" className="break-all font-medium underline underline-offset-2 hover:text-primary-text">View source on {sourceLabels[post.source]}<span className="sr-only"> (opens in a new tab)</span></a>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-nowrap">
+            <a
+              href={post.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(buttonClassName("text", "sm"), "min-h-9 gap-1 px-2.5 text-xs")}
+            >
+              <span>Source</span>
+              <ExternalLink size={12} aria-hidden="true" />
+              <span className="sr-only"> — View source on {sourceLabels[post.source]} (opens in a new tab)</span>
+            </a>
+            {primaryApplyTarget && (
+              <a
+                href={primaryApplyTarget.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(buttonClassName("text", "sm"), "min-h-9 gap-1 px-2.5 text-xs")}
+              >
+                <span>Apply</span>
+                <ExternalLink size={12} aria-hidden="true" />
+                <span className="sr-only"> — {destinationLabels[primaryApplyTarget.kind]} (opens in a new tab)</span>
+              </a>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-expanded={expanded}
+              aria-controls={detailsId}
+              onClick={() => setExpanded((current) => !current)}
+              className="min-h-9 gap-1.5"
+            >
+              <span>{expanded ? "Hide details" : "View details"}</span>
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className={cn("transition-transform duration-150", expanded && "rotate-180")}
+              />
+            </Button>
           </div>
         </div>
-        <div className="flex flex-col gap-2 border-t border-line pt-3.5">
-          <h4 className="text-label font-semibold text-muted">{post.evidenceKind === "search-result" ? "Indexed snippet · partial evidence" : post.evidenceKind === "post" ? "Original post text" : "Provider listing text"}</h4>
-          <blockquote className="rounded-control bg-paper p-3 text-sm leading-relaxed whitespace-pre-wrap break-words text-document">{post.text}</blockquote>
-          {post.evidenceKind === "search-result" && <p className="text-xs text-muted">This is indexed search evidence, not a verified full job description. Open the source to confirm the role and whether applications are still open.</p>}
-        </div>
-        <div className="flex flex-col gap-2 text-sm">
-          <h4 className="text-label font-semibold text-muted">Published application destinations</h4>
-          {targets.length ? (
-            <ul className="flex flex-col gap-1.5">
-              {targets.map((target, index) => (
-                <li key={`${target.kind}-${index}`}>
-                  {target.kind === "email" ? <span className="break-all font-medium text-ink">Email · {target.address}</span> : (
-                    <a href={target.url} target="_blank" rel="noopener noreferrer" className="break-all font-medium underline underline-offset-2 hover:text-primary-text">{destinationLabels[target.kind]} · {target.url}<span className="sr-only"> (opens in a new tab)</span></a>
-                  )}
-                </li>
+
+        {expanded && (
+          <div id={detailsId} className="flex flex-col gap-4 border-t border-line bg-paper/40 px-4 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+              <span>Fetched via Monid · {evidenceLabels[post.evidenceKind]}</span>
+              <a
+                href={post.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="break-all font-medium text-ink underline underline-offset-2 hover:text-primary-text"
+              >
+                Open source on {sourceLabels[post.source]}
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <h4 className="text-label font-semibold text-muted">
+                {post.evidenceKind === "search-result"
+                  ? "Indexed snippet · partial evidence"
+                  : post.evidenceKind === "post"
+                    ? "Original post text"
+                    : "Provider listing text"}
+              </h4>
+              <blockquote className="max-h-72 overflow-y-auto rounded-control border border-line bg-paper p-3 text-sm leading-relaxed whitespace-pre-wrap break-words text-document">
+                {post.text}
+              </blockquote>
+              {post.evidenceKind === "search-result" && (
+                <p className="text-xs text-muted">
+                  This is indexed search evidence, not a verified full job description. Open the source to confirm the role and whether applications are still open.
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2 text-sm">
+              <h4 className="text-label font-semibold text-muted">Published application destinations</h4>
+              {targets.length ? (
+                <ul className="flex flex-col gap-1.5">
+                  {targets.map((target, index) => (
+                    <li key={`${target.kind}-${index}`}>
+                      {target.kind === "email" ? (
+                        <span className="break-all font-medium text-ink">Email · {target.address}</span>
+                      ) : (
+                        <a
+                          href={target.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="break-all font-medium underline underline-offset-2 hover:text-primary-text"
+                        >
+                          {destinationLabels[target.kind]} · {target.url}
+                          <span className="sr-only"> (opens in a new tab)</span>
+                        </a>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-meta text-muted">
+                  No explicit application destination was supplied. Check the source; no email address or DM destination is inferred.
+                </p>
+              )}
+              <p className="text-xs text-muted">
+                Destinations are separate from source evidence. Check which role each destination applies to before applying yourself.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-3 border-t border-line pt-3.5">
+              <h4 className="text-sm font-semibold text-ink">Roles to save</h4>
+              <p className="text-meta text-muted">
+                Review provider facts and conservative title suggestions. Split multiple roles with Add role; each save keeps its own identity and original evidence.
+              </p>
+              {!roles.length && (
+                <p className="text-sm text-muted">No roles selected. Add a role to save an opportunity from this source.</p>
+              )}
+              {roles.map((role) => (
+                <RoleReview
+                  key={role.id}
+                  post={post}
+                  role={role}
+                  onChange={(patch) => updateRole(role.id, patch)}
+                  onRemove={() => setRoles((current) => current.filter((entry) => entry.id !== role.id))}
+                />
               ))}
-            </ul>
-          ) : <p className="text-meta text-muted">No explicit application destination was supplied. Check the source; no email address or DM destination is inferred.</p>}
-          <p className="text-xs text-muted">Destinations are separate from source evidence. Check which role each destination applies to before applying yourself.</p>
-        </div>
-        <div className="mt-auto flex flex-col gap-3 border-t border-line pt-3.5">
-          <h4 className="text-sm font-semibold text-ink">Roles to save</h4>
-          <p className="text-meta text-muted">Review provider facts and conservative title suggestions. Split multiple roles with Add role; each save keeps its own identity and original evidence.</p>
-          {!roles.length && <p className="text-sm text-muted">No roles selected. Add a role to save an opportunity from this source.</p>}
-          {roles.map((role) => <RoleReview key={role.id} post={post} initialTitle={role.title} onRemove={() => setRoles((current) => current.filter((entry) => entry.id !== role.id))} />)}
-          <Button variant="secondary" size="sm" className="min-h-11 self-start" onClick={() => {
-            const id = nextRoleId.current++;
-            setRoles((current) => [...current, { id, title: "" }]);
-          }}>Add role</Button>
-        </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="min-h-10 self-start"
+                onClick={() => {
+                  const id = nextRoleId.current++;
+                  setRoles((current) => [
+                    ...current,
+                    { id, title: "", company: post.company ?? "", location: post.location ?? "" },
+                  ]);
+                }}
+              >
+                Add role
+              </Button>
+            </div>
+          </div>
+        )}
       </article>
     </li>
   );
 }
 
-function RoleReview({ post, initialTitle, onRemove }: { post: DiscoveredOpportunity; initialTitle: string; onRemove: () => void }) {
-  const [title, setTitle] = useState(initialTitle);
-  const [company, setCompany] = useState(post.company ?? "");
-  const [location, setLocation] = useState(post.location ?? "");
-  const [savedId, setSavedId] = useState<string>();
-  const [dismissed, setDismissed] = useState(false);
+function RoleReview({
+  post,
+  role,
+  onChange,
+  onRemove,
+}: {
+  post: DiscoveredOpportunity;
+  role: DraftRole;
+  onChange: (patch: Partial<DraftRole>) => void;
+  onRemove: () => void;
+}) {
   const [error, setError] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<"title" | "company" | "location", string>>>({});
   const [pending, startTransition] = useTransition();
@@ -624,8 +761,8 @@ function RoleReview({ post, initialTitle, onRemove }: { post: DiscoveredOpportun
 
   const save = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || savedId) return;
-    if (!title.trim()) {
+    if (pending || role.savedId) return;
+    if (!role.title.trim()) {
       setFieldErrors({ title: "Enter a role title before saving." });
       return;
     }
@@ -633,14 +770,19 @@ function RoleReview({ post, initialTitle, onRemove }: { post: DiscoveredOpportun
     setError(undefined);
     startTransition(async () => {
       try {
-        const result = toastResult(await saveMonidOpportunity({ post, title, company, location }));
+        const result = toastResult(
+          await saveMonidOpportunity({ post, title: role.title, company: role.company, location: role.location }),
+        );
         if (!result.ok) {
           setError(result.error);
-          setFieldErrors({ title: result.fieldErrors?.title?.[0], company: result.fieldErrors?.company?.[0], location: result.fieldErrors?.location?.[0] });
+          setFieldErrors({
+            title: result.fieldErrors?.title?.[0],
+            company: result.fieldErrors?.company?.[0],
+            location: result.fieldErrors?.location?.[0],
+          });
           return;
         }
-        setSavedId(result.data.postingId);
-        setDismissed(result.data.dismissed);
+        onChange({ savedId: result.data.postingId, dismissed: result.data.dismissed });
       } catch {
         setError("The save request was interrupted. Check Opportunities before saving this role again; saving the same title reuses its existing identity.");
       }
@@ -648,19 +790,31 @@ function RoleReview({ post, initialTitle, onRemove }: { post: DiscoveredOpportun
   };
 
   return (
-    <form onSubmit={save} noValidate aria-label={`Review role: ${title || "Untitled role"}`} aria-busy={pending || undefined} className="flex flex-col gap-4 border-t border-line pt-4">
-      <fieldset disabled={pending || Boolean(savedId)} className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+    <form onSubmit={save} noValidate aria-label={`Review role: ${role.title || "Untitled role"}`} aria-busy={pending || undefined} className="flex flex-col gap-3.5 border-t border-line pt-3.5">
+      <fieldset disabled={pending || Boolean(role.savedId)} className="grid min-w-0 grid-cols-1 gap-3.5 sm:grid-cols-2">
         <legend className="sr-only">Role details</legend>
-        <Input id={`${roleId}-title`} label="Role title" name="title" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={500} error={fieldErrors.title} className="sm:col-span-2" />
-        <Input id={`${roleId}-company`} label="Company (optional)" name="company" value={company} onChange={(event) => setCompany(event.target.value)} maxLength={300} error={fieldErrors.company} hint="Leave blank when the source does not name it." />
-        <Input id={`${roleId}-location`} label="Location (optional)" name="location" value={location} onChange={(event) => setLocation(event.target.value)} maxLength={300} error={fieldErrors.location} hint="Leave blank when the source does not specify it." />
+        <Input id={`${roleId}-title`} label="Role title" name="title" value={role.title} onChange={(event) => onChange({ title: event.target.value })} required maxLength={500} error={fieldErrors.title} className="sm:col-span-2" />
+        <Input id={`${roleId}-company`} label="Company (optional)" name="company" value={role.company} onChange={(event) => onChange({ company: event.target.value })} maxLength={300} error={fieldErrors.company} hint="Leave blank when the source does not name it." />
+        <Input id={`${roleId}-location`} label="Location (optional)" name="location" value={role.location} onChange={(event) => onChange({ location: event.target.value })} maxLength={300} error={fieldErrors.location} hint="Leave blank when the source does not specify it." />
       </fieldset>
       {error && <p role="alert" className="text-sm text-error">{error}</p>}
       <div className="flex flex-wrap items-center gap-3">
-        {savedId ? <p role="status" className="text-sm">{dismissed ? "This role was already dismissed and stays dismissed." : "Saved or already kept."} <Link href="/jobs/opportunities" className="underline underline-offset-2 hover:text-primary-text">{dismissed ? "Open Opportunities" : "View in Opportunities"}</Link>. Existing snapshots stay unchanged; no application was created.</p> : (
-          <Button type="submit" variant="secondary" size="sm" disabled={pending} className="min-h-11">{pending ? "Saving opportunity…" : "Save opportunity"}</Button>
+        {role.savedId ? (
+          <p role="status" className="text-sm">
+            {role.dismissed ? "This role was already dismissed and stays dismissed." : "Saved or already kept."}{" "}
+            <Link href="/jobs/opportunities" className="underline underline-offset-2 hover:text-primary-text">
+              {role.dismissed ? "Open Opportunities" : "View in Opportunities"}
+            </Link>
+            . Existing snapshots stay unchanged; no application was created.
+          </p>
+        ) : (
+          <Button type="submit" variant="secondary" size="sm" disabled={pending} className="min-h-10">
+            {pending ? "Saving opportunity…" : "Save opportunity"}
+          </Button>
         )}
-        <Button variant="text" size="sm" disabled={pending} onClick={onRemove} aria-label={`Remove role ${title || "untitled"} from review`} className="min-h-11">Remove role</Button>
+        <Button variant="text" size="sm" disabled={pending} onClick={onRemove} aria-label={`Remove role ${role.title || "untitled"} from review`} className="min-h-10">
+          Remove role
+        </Button>
       </div>
     </form>
   );

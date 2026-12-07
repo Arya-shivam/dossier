@@ -15,7 +15,7 @@ export type MonidXPost = {
 };
 
 
-const providerPostSchema = z.object({
+const flatPostSchema = z.object({
   id: z.string().regex(/^[1-9][0-9]{0,24}$/),
   url: z.string().max(2000),
   text: z.string().min(1).max(100_000).refine((text) => text.trim().length > 0),
@@ -24,31 +24,112 @@ const providerPostSchema = z.object({
   createdUtc: z.number().int().nonnegative().max(253402300799).nullable().optional(),
 }).refine((post) => canonicalXSourceUrl(post.url, post.id) !== null);
 
-/** Upper bound for one cursorless X search page now that AnyAPI /twitter.search no longer accepts a `limit` parameter. */
+/** Upper bound for one cursorless X search page. */
 export const MONID_X_MAX_PAGE_ITEMS = 50;
 
-const providerOutputSchema = z.object({
+const flatOutputSchema = z.object({
   found: z.boolean(),
-  data: z.object({ items: z.array(providerPostSchema).max(MONID_X_MAX_PAGE_ITEMS) }).nullable().optional(),
+  data: z.object({ items: z.array(flatPostSchema).max(MONID_X_MAX_PAGE_ITEMS) }).nullable().optional(),
   error: z.unknown().optional(),
   success: z.boolean().optional(),
 }).refine((output) => output.error == null && output.success !== false)
   .refine((output) => output.found ? output.data !== null && output.data !== undefined : !output.data?.items.length);
 
+const scrapeCreatorsPostSchema = z.object({
+  rest_id: z.string().regex(/^[1-9][0-9]{0,24}$/).optional(),
+  url: z.string().max(2000).optional(),
+  legacy: z.object({
+    id_str: z.string().regex(/^[1-9][0-9]{0,24}$/).optional(),
+    full_text: z.string().max(100_000).optional(),
+    created_at: z.string().max(100).optional(),
+  }).optional(),
+  note_tweet: z.object({
+    note_tweet_results: z.object({
+      result: z.object({
+        text: z.string().max(100_000).optional(),
+      }).optional(),
+    }).optional(),
+  }).optional(),
+  core: z.object({
+    user_results: z.object({
+      result: z.object({
+        core: z.object({
+          screen_name: z.string().max(100).optional(),
+          name: z.string().max(300).optional(),
+        }).optional(),
+        legacy: z.object({
+          screen_name: z.string().max(100).optional(),
+          name: z.string().max(300).optional(),
+        }).optional(),
+      }).optional(),
+    }).optional(),
+  }).optional(),
+});
+
+const scrapeCreatorsOutputSchema = z.object({
+  success: z.boolean().optional(),
+  error: z.unknown().optional(),
+  posts: z.array(scrapeCreatorsPostSchema).max(MONID_X_MAX_PAGE_ITEMS),
+}).refine((output) => output.error == null && output.success !== false);
+
+function parseTwitterDate(raw: string | undefined): string | undefined {
+  if (!raw?.trim()) return undefined;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : undefined;
+}
+
+function formatAuthor(usernameRaw: string | null | undefined, nameRaw: string | null | undefined): string {
+  const username = usernameRaw?.replace(/^@/, "").trim();
+  if (username && /^[a-zA-Z0-9_]{1,15}$/.test(username)) return `@${username}`;
+  return nameRaw?.trim() || "Unknown author";
+}
+
 /** Reject malformed/over-limit pages rather than fetching a cursor; cap a valid single page to MONID_RESULTS_PER_SOURCE. */
 export function normalizeMonidPosts(value: unknown): MonidXPost[] {
-  const parsed = providerOutputSchema.safeParse(value);
+  if (value && typeof value === "object" && "posts" in value) {
+    const parsed = scrapeCreatorsOutputSchema.safeParse(value);
+    if (!parsed.success) throw new Error("Monid returned an invalid or over-limit X response. No results were saved.");
+    const seen = new Set<string>();
+    const normalized: MonidXPost[] = [];
+    for (const post of parsed.data.posts) {
+      const id = post.rest_id ?? post.legacy?.id_str;
+      if (!id) throw new Error("Monid returned an invalid or over-limit X response. No results were saved.");
+      const user = post.core?.user_results?.result;
+      const screenName = user?.core?.screen_name ?? user?.legacy?.screen_name;
+      const name = user?.core?.name ?? user?.legacy?.name;
+      const rawUrl = post.url ?? (screenName ? `https://x.com/${screenName}/status/${id}` : `https://x.com/i/web/status/${id}`);
+      const sourceUrl = canonicalXSourceUrl(rawUrl, id);
+      if (!sourceUrl) throw new Error("Monid returned an invalid or over-limit X response. No results were saved.");
+      const fullText = post.note_tweet?.note_tweet_results?.result?.text?.trim()
+        ? post.note_tweet.note_tweet_results.result.text
+        : post.legacy?.full_text ?? "";
+      if (!fullText.trim()) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const postedAt = parseTwitterDate(post.legacy?.created_at);
+      normalized.push({
+        postId: id,
+        sourceUrl,
+        text: fullText,
+        author: formatAuthor(screenName, name),
+        ...(postedAt ? { postedAt } : {}),
+      });
+      if (normalized.length >= MONID_RESULTS_PER_SOURCE) break;
+    }
+    return normalized;
+  }
+
+  const parsed = flatOutputSchema.safeParse(value);
   if (!parsed.success) throw new Error("Monid returned an invalid or over-limit X response. No results were saved.");
   const seen = new Set<string>();
   return (parsed.data.data?.items ?? []).flatMap((post) => {
     if (seen.has(post.id)) return [];
     seen.add(post.id);
-    const username = post.authorUsername?.replace(/^@/, "");
     return [{
       postId: post.id,
       sourceUrl: canonicalXSourceUrl(post.url, post.id)!,
       text: post.text,
-      author: username && /^[a-zA-Z0-9_]{1,15}$/.test(username) ? `@${username}` : post.authorName?.trim() || "Unknown author",
+      author: formatAuthor(post.authorUsername, post.authorName),
       ...(post.createdUtc != null ? { postedAt: new Date(post.createdUtc * 1000).toISOString() } : {}),
     }];
   }).slice(0, MONID_RESULTS_PER_SOURCE);

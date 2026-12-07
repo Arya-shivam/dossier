@@ -674,7 +674,7 @@ function PostingDetail({
     <section
       ref={ref}
       aria-labelledby={headingId}
-      className="flex min-w-0 scroll-mt-[121px] flex-col gap-4 rounded-card border border-line-card bg-card p-6 max-lg:order-first max-lg:max-h-[75vh] lg:sticky lg:top-[121px] lg:max-h-[calc(100dvh-145px)]"
+      className="flex min-w-0 scroll-mt-4 flex-col gap-4 rounded-card border border-line-card bg-card p-6 max-lg:order-first max-lg:max-h-[75vh] lg:sticky lg:top-4 lg:max-h-[calc(100dvh-145px)]"
     >
       <div className="flex flex-col gap-2">
         <h2 id={headingId} className="font-serif text-section text-pretty text-ink">

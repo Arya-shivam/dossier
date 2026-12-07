@@ -21,6 +21,8 @@ const eslintConfig = defineConfig([
     // End-to-end test output.
     "playwright-report/**",
     "test-results/**",
+    // Tauri Rust shell & staged desktop sidecar bundle.
+    "src-tauri/**",
   ]),
 ]);
 

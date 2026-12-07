@@ -14,10 +14,9 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const { next } = await searchParams;
 
   return (
-    // The form on white, the pastel wash on the right.
-    <main className="grid min-h-screen bg-surface min-[960px]:grid-cols-2">
-      <div className="flex items-center justify-center px-8 py-12">
-      <div className="flex w-full max-w-[400px] flex-col gap-8">
+    <main className="almanac-login relative flex min-h-screen items-center justify-center p-6">
+      <div aria-hidden="true" className="almanac-wallpaper" />
+      <div className="flex w-full max-w-[440px] flex-col gap-8 rounded-panel border border-line-card bg-card p-8 sm:p-10">
         <div className="flex flex-col items-start gap-2">
           <BrandMark className="size-10" />
           <div className="flex flex-col">
@@ -31,14 +30,6 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           <code className="font-mono text-label">DOSSIER_PASSWORD</code>. Forgot it? Make a new hash with{" "}
           <code className="font-mono text-label">hash-password</code> and restart.
         </p>
-      </div>
-      </div>
-      {/* anytype.design.md's pastel wash: the one gradient in the app, on the one screen nobody works in. */}
-      <div
-        aria-hidden="true"
-        className="hidden bg-[linear-gradient(135deg,#ffedbe_0%,#cdffea_35%,#b9eeff_68%,#e7d4ff_100%)] min-[960px]:grid min-[960px]:place-items-center dark:opacity-25"
-      >
-        <BrandMark className="size-40" />
       </div>
     </main>
   );

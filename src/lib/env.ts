@@ -193,6 +193,20 @@ const schema = z.object({
       error: () => `DOSSIER_DESKTOP_LAUNCH_TOKEN must be at least ${SECRET_MIN_LENGTH} characters.`,
     }),
   ),
+  // Loopback control server port & bearer token from Tauri supervisor (ADR-019).
+  DOSSIER_DESKTOP_CONTROL_PORT: optional(
+    z
+      .string()
+      .trim()
+      .regex(/^\d+$/, { error: "DOSSIER_DESKTOP_CONTROL_PORT must be a TCP port number." })
+      .transform(Number)
+      .pipe(z.number().int().min(1).max(65535)),
+  ),
+  DOSSIER_DESKTOP_CONTROL_TOKEN: optional(
+    z.string().trim().min(SECRET_MIN_LENGTH, {
+      error: () => `DOSSIER_DESKTOP_CONTROL_TOKEN must be at least ${SECRET_MIN_LENGTH} characters.`,
+    }),
+  ),
   // Optional overrides for the headless browser used by PDF rendering (ADR-004).
   DOSSIER_CHROME_EXECUTABLE: optional(z.string().trim()),
   DOSSIER_PDF_CHANNEL: optional(

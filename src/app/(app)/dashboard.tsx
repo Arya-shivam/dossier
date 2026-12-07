@@ -56,7 +56,10 @@ export function Dashboard({
   briefing,
   timeZone,
   calendar,
+  overview,
 }: {
+  /** This week at a glance, above everything else. */
+  overview?: ReactNode;
   figures: DashboardFigures;
   firstName: string;
   period: DayPeriod;
@@ -84,37 +87,38 @@ export function Dashboard({
   ].join(" · ");
 
   return (
-    <>
-      <PageHeader
-        title={
-          <span className="font-display font-normal">
-            <Greeting name={firstName} serverPeriod={period} />
-          </span>
-        }
-        description={summary}
-        actions={
-          <>
-            {briefing && <BriefingSync gmailAccountCount={briefing.email.gmailAccountCount} />}
-            <Link href="/new?fresh=1" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
-              + New application
-            </Link>
-          </>
-        }
-      />
-
-      <div className={cn(PAGE_CONTAINER_CLASS, "flex flex-col gap-4 pb-12")}>
-        <div className={cn("grid grid-cols-1 items-start gap-4", Boolean(calendar) && "xl:grid-cols-[minmax(0,1fr)_360px]")}>
-          {empty && todos.length === 0 ? <Welcome /> : <NeedsYou items={figures.attention} todos={todos} quietDays={quietDays} />}
-          {calendar && <div className="min-w-0">{calendar}</div>}
+    <PageHeader
+      title={
+        <span className="font-display font-normal">
+          <Greeting name={firstName} serverPeriod={period} />
+        </span>
+      }
+      description={summary}
+      actions={
+        <>
+          {briefing && <BriefingSync gmailAccountCount={briefing.email.gmailAccountCount} />}
+          <Link href="/new?fresh=1" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
+            + New application
+          </Link>
+        </>
+      }
+    >
+      <div className={cn(PAGE_CONTAINER_CLASS, "flex flex-col gap-5 pb-12")}>
+        {overview}
+        <div className={cn("grid grid-cols-1 items-start gap-5", Boolean(calendar) && "xl:grid-cols-[minmax(0,1fr)_340px]")}>
+          <div className="flex min-w-0 flex-col gap-5">
+            {empty && todos.length === 0 ? <Welcome /> : <NeedsYou items={figures.attention} todos={todos} quietDays={quietDays} />}
+            {briefing && <BriefingPanels data={briefing} />}
+            {/* A new user with something waiting still gets the way to start. */}
+            {empty && todos.length > 0 && <Welcome />}
+          </div>
+          {calendar && <div className="min-w-0 xl:sticky xl:top-0">{calendar}</div>}
         </div>
-        {briefing && <BriefingPanels data={briefing} />}
-        {/* A new user with something waiting still gets the way to start. */}
-        {empty && todos.length > 0 && <Welcome />}
       </div>
 
       {!empty && (
         <PeriodFilter period={range}>
-          <div className={cn(PAGE_CONTAINER_CLASS, "flex flex-col gap-4 pb-[72px]")}>
+          <div className={cn(PAGE_CONTAINER_CLASS, "flex flex-col gap-5 pb-16")}>
             <p className="text-sm text-muted">
               {sent > 0
                 ? `${within ? `In the ${within} you` : "You"} sent ${plural(sent, "application", "applications")} and heard back from ${heardBack}.`
@@ -122,7 +126,7 @@ export function Dashboard({
                   ? `Nothing sent in the ${within}.`
                   : "Nothing sent yet."}
             </p>
-            <PeriodScoped className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+            <PeriodScoped className="grid grid-cols-1 items-start gap-5 md:grid-cols-2">
               <Funnel figures={figures} />
               <ActivityChart weeks={figures.weeks} />
               <WhereThingsStand byStatus={figures.byStatus} />
@@ -130,7 +134,7 @@ export function Dashboard({
           </div>
         </PeriodFilter>
       )}
-    </>
+    </PageHeader>
   );
 }
 
@@ -180,10 +184,12 @@ function WhereThingsStand({ byStatus }: { byStatus: Record<ApplicationStatus, nu
         </Link>
       </div>
       {/* The legend below says the same in words. */}
-      <div aria-hidden="true" className="flex h-3 gap-0.5 overflow-hidden rounded-[6px] bg-hover">
-        {present.map(({ value, color }) => (
-          <span key={value} style={{ flex: byStatus[value], backgroundColor: color }} />
-        ))}
+      <div aria-hidden="true" className="flex h-3 overflow-hidden rounded-[6px] bg-hover">
+        <div className="almanac-bar-expand flex h-full w-full gap-0.5">
+          {present.map(({ value, color }) => (
+            <span key={value} style={{ flex: byStatus[value], backgroundColor: color }} />
+          ))}
+        </div>
       </div>
       <ul className="grid grid-cols-2 gap-x-5 gap-y-1">
         {STATUSES.map(({ value, label }) => (

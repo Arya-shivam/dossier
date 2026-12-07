@@ -89,41 +89,36 @@ export function JobsScreen({
   const [activeQuery, setActiveQuery] = useState<SearchQuery | null>(null);
   // A search that didn't work, with what was asked, for Try again.
   const [failed, setFailed] = useState<{ problem: Problem; query: SearchQuery } | null>(null);
-  const header = (
-    <>
-      <PageHeader
-        title="Find jobs"
-        description={`Search ${source ? SOURCE_INFO[source].name : "for jobs"}, then start an application from a posting you like.`}
-        actions={<Link href="/jobs/opportunities" className={buttonClassName("secondary", "sm")}>Opportunities</Link>}
-      />
-      <ViewTabs view={view} counts={counts} />
-    </>
-  );
+  const headerProps = {
+    title: "Find jobs",
+    description: `Search ${source ? SOURCE_INFO[source].name : "for jobs"}, then start an application from a posting you like.`,
+    actions: <Link href="/jobs/opportunities" className={buttonClassName("secondary", "sm")}>Opportunities</Link>,
+  };
 
   if (view === "history") {
     return (
-      <>
-        {header}
+      <PageHeader {...headerProps}>
+        <ViewTabs view={view} counts={counts} />
         <PastSearches days={history} countries={countries} />
-      </>
+      </PageHeader>
     );
   }
 
   if (view !== "search") {
     return (
-      <>
-        {header}
+      <PageHeader {...headerProps}>
+        <ViewTabs view={view} counts={counts} />
         <PostingResults key={view} mode={view} postings={kept} today={today} scoreInClaude={scoreInClaude} />
-      </>
+      </PageHeader>
     );
   }
 
   if (!source) {
     return (
-      <>
-        {header}
+      <PageHeader {...headerProps}>
+        <ViewTabs view={view} counts={counts} />
         <NoSource />
-      </>
+      </PageHeader>
     );
   }
 
@@ -149,8 +144,8 @@ export function JobsScreen({
   };
 
   return (
-    <>
-      {header}
+    <PageHeader {...headerProps}>
+      <ViewTabs view={view} counts={counts} />
       {arbeitsagenturNote && (
         <div className={cn(PAGE_CONTAINER_CLASS, "pb-5")}>
           <ArbeitsagenturNote accepted={false} onAccept={acceptArbeitsagentur} />
@@ -194,7 +189,7 @@ export function JobsScreen({
           </div>
         ) : null}
       </div>
-    </>
+    </PageHeader>
   );
 }
 
@@ -383,15 +378,15 @@ function ViewTabs({ view, counts }: { view: JobsView; counts: { searches: number
               href={tab.href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "relative -mb-px flex items-baseline gap-1.5 border-b-2 pb-3 text-sm transition-colors",
+                "relative -mb-px flex items-baseline gap-1.5 border-b-2 pb-3 text-sm font-medium motion-safe:transition-[color,border-color] motion-safe:duration-200",
                 active
-                  ? "border-ink font-semibold text-ink hover:text-ink"
-                  : "border-transparent font-medium text-muted hover:text-ink",
+                  ? "border-ink text-ink hover:text-ink"
+                  : "border-transparent text-muted hover:text-ink",
               )}
             >
               {tab.label}
               {tab.count !== null && (
-                <span className={cn("text-xs tabular-nums", active ? "font-semibold text-ink" : "text-muted")}>
+                <span className={cn("text-xs font-medium tabular-nums motion-safe:transition-colors motion-safe:duration-200", active ? "text-ink" : "text-muted")}>
                   {tab.count}
                 </span>
               )}

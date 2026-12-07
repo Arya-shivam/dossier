@@ -6,7 +6,7 @@ import { useOptimistic, useRef, useState, useTransition, type ReactNode } from "
 
 import { changeStatus } from "@/components/change-status";
 
-import { PageHeader } from "@/components/page-header";
+import { PAGE_CONTAINER_CLASS, PageHeader } from "@/components/page-header";
 import { buttonClassName } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { ApplicationStatus } from "@/generated/prisma/enums";
@@ -44,7 +44,7 @@ const SEARCH_DELAY_MS = 250;
  * and filters. Every change goes into the URL and the server answers with
  * the matching applications.
  */
-export function ApplicationsScreen({ params, rows, counts, summary, empty, archivedCount }: ApplicationsScreenProps) {
+export function ApplicationsScreen({ params, rows, counts, summary, empty, archivedCount, overview }: ApplicationsScreenProps & { overview?: ReactNode }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState(params.q);
@@ -89,38 +89,39 @@ export function ApplicationsScreen({ params, rows, counts, summary, empty, archi
   };
 
   // On the board the screen keeps to the window and each column scrolls on
-  // its own; the table scrolls with the page.
+  // its own; the table scrolls inside .almanac-scroll-body below PageBar.
   const board = !empty && rows.length > 0 && params.view === "board";
 
   return (
-    <div className={cn("flex flex-col", board ? "h-panel min-h-[520px]" : "flex-1")}>
-      <PageHeader
-        title="Applications"
-        description={summary}
-        actions={
-          <>
-            <SegmentedControl<View>
-              aria-label="View"
-              size="sm"
-              options={[
-                { value: "board", label: "Board" },
-                { value: "table", label: "Table" },
-              ]}
-              value={params.view}
-              onValueChange={(view) => go({ view })}
-            />
-            <Link href="/new?fresh=1" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
-              + New application
-            </Link>
-          </>
-        }
-      />
+    <PageHeader
+      title="Applications"
+      description={summary}
+      scroll={!board}
+      actions={
+        <>
+          <SegmentedControl<View>
+            aria-label="View"
+            size="sm"
+            options={[
+              { value: "board", label: "Board" },
+              { value: "table", label: "Table" },
+            ]}
+            value={params.view}
+            onValueChange={(view) => go({ view })}
+          />
+          <Link href="/new?fresh=1" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
+            + New application
+          </Link>
+        </>
+      }
+    >
+      {overview}
 
       {empty ? (
         <FirstApplication />
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3 px-10 max-sm:px-4 pb-[18px]">
+          <div className={cn(PAGE_CONTAINER_CLASS, "flex flex-wrap items-center gap-3 pb-[18px]")}>
             <input
               type="search"
               aria-label="Search applications"
@@ -138,12 +139,12 @@ export function ApplicationsScreen({ params, rows, counts, summary, empty, archi
                   aria-pressed={params.filter === value}
                   onClick={() => go({ filter: value })}
                   className={cn(
-                    "flex items-baseline gap-1.5 rounded-control border px-3 py-2 text-control",
-                    params.filter === value ? "border-primary bg-selected font-medium text-primary-text" : "border-line-field bg-card hover:border-line-strong hover:bg-hover",
+                    "flex items-baseline gap-1.5 rounded-control border px-3 py-2 text-control font-medium motion-safe:transition-[color,background-color,border-color] motion-safe:duration-200",
+                    params.filter === value ? "border-primary bg-selected text-primary-text" : "border-line-field bg-card hover:border-line-strong hover:bg-hover",
                   )}
                 >
                   {label}{" "}
-                  <span className="text-xs opacity-65">{counts[value]}</span>
+                  <span className="text-xs opacity-65 tabular-nums">{counts[value]}</span>
                 </button>
               ))}
             </div>
@@ -172,33 +173,37 @@ export function ApplicationsScreen({ params, rows, counts, summary, empty, archi
           </div>
         </>
       )}
-    </div>
+    </PageHeader>
   );
 }
 
 /** When the search or filter leaves nothing to show. */
 function Nothing({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-10 mb-16 rounded-panel border border-line-card bg-card px-5 py-9 text-center text-sm text-muted">{children}</div>
+    <div className={cn(PAGE_CONTAINER_CLASS, "pb-16")}>
+      <div className="rounded-panel border border-line-card bg-card px-5 py-9 text-center text-sm text-muted">{children}</div>
+    </div>
   );
 }
 
 /** Before the first application: where to start. */
 function FirstApplication() {
   return (
-    <div className="mx-10 mb-16 flex max-w-[640px] flex-col items-start gap-3 rounded-panel border border-line-card bg-card px-7 py-7">
-      <h2 className="font-serif text-section">Your first application</h2>
-      <p className="text-sm text-muted">
-        Paste a job posting and I&apos;ll read it, check it against your profile and draft a tailored resume and cover letter. Your
-        profile is what everything is built from, so it&apos;s worth filling in first.
-      </p>
-      <div className="flex flex-wrap items-center gap-4 pt-1">
-        <Link href="/new?fresh=1" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
-          + New application
-        </Link>
-        <Link href="/profile" className="text-sm text-muted underline underline-offset-2 hover:text-ink">
-          Fill in your profile
-        </Link>
+    <div className={cn(PAGE_CONTAINER_CLASS, "pb-16")}>
+      <div className="flex max-w-[640px] flex-col items-start gap-3 rounded-panel border border-line-card bg-card px-7 py-7">
+        <h2 className="font-serif text-section">Your first application</h2>
+        <p className="text-sm text-muted">
+          Paste a job posting and I&apos;ll read it, check it against your profile and draft a tailored resume and cover letter. Your
+          profile is what everything is built from, so it&apos;s worth filling in first.
+        </p>
+        <div className="flex flex-wrap items-center gap-4 pt-1">
+          <Link href="/new?fresh=1" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
+            + New application
+          </Link>
+          <Link href="/profile" className="text-sm text-muted underline underline-offset-2 hover:text-ink">
+            Fill in your profile
+          </Link>
+        </div>
       </div>
     </div>
   );

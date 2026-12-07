@@ -17,7 +17,7 @@ import { normalizeDomain } from "@/lib/learning/chrome-history";
 import { syncLearningHistory } from "@/lib/learning/sync";
 import { prisma } from "@/lib/prisma";
 import { loadProfile } from "@/lib/profile-data";
-import { applySecretChange, GITHUB_CLIENT_SECRET } from "@/lib/secrets";
+import { applySecretChange, GITHUB_CLIENT_SECRET, secretState, X_COOKIE_AUTH_TOKEN, X_COOKIE_CT0 } from "@/lib/secrets";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { resolveSyncWindow, syncRangeSchema } from "@/lib/sync-range";
 
@@ -415,7 +415,41 @@ export const syncLearningHistoryAction = action(
   },
 );
 
-// ─── X Bookmarks (Field Theory) ───────────────────────────────────────────────
+// ─── X Bookmarks (Field Theory) ──────────────────────────────────────────────
+
+const xCookieChangeSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("keep") }),
+  z.object({ action: z.literal("set"), value: z.string().trim().min(8).max(600) }),
+  z.object({ action: z.literal("clear") }),
+]);
+
+export const saveXCookiesAction = action(
+  z.strictObject({
+    ct0: xCookieChangeSchema,
+    authToken: xCookieChangeSchema,
+  }),
+  async ({ ct0, authToken }, { toast }) => {
+    const current = await loadSettings();
+    const nextCt0 = applySecretChange(X_COOKIE_CT0, current.xCookieCt0Enc, ct0);
+    const nextAuthToken = applySecretChange(X_COOKIE_AUTH_TOKEN, current.xCookieAuthTokenEnc, authToken);
+    await saveSettings({
+      xCookieCt0Enc: nextCt0,
+      xCookieAuthTokenEnc: nextAuthToken,
+    });
+    revalidatePath("/settings");
+    revalidatePath("/bookmarks");
+    const ct0State = secretState(X_COOKIE_CT0, nextCt0);
+    const authTokenState = secretState(X_COOKIE_AUTH_TOKEN, nextAuthToken);
+    if (ct0State === "none" && authTokenState === "none") {
+      toast("Cleared saved X session cookies. Field Theory will use your Chrome session.");
+    } else if (ct0State === "set" && authTokenState === "set") {
+      toast("Saved X session cookies (AES-256-GCM). Bookmark sync can now run even while Chrome is open.");
+    } else {
+      toast("Saved partial X cookies — add both ct0 and auth_token to enable direct sync.");
+    }
+    return { ct0State, authTokenState };
+  },
+);
 
 export const syncBookmarksAction = action(
   z.object({
@@ -429,7 +463,11 @@ export const syncBookmarksAction = action(
     const window = resolveSyncWindow(range, { defaultDays: 14, maxDays: 90 });
     const rangeNote = window.isExplicit ? ` (${window.label})` : "";
     if (result.error) toast(result.error);
-    else if (reclassify) {
+    else if (result.cliWarning) {
+      toast(
+        `Couldn't fetch new X bookmarks: ${result.cliWarning}${result.imported > 0 ? ` (Imported ${result.imported} from local cache.)` : ""}`,
+      );
+    } else if (reclassify) {
       const label = result.classifier === "jev" ? "Jev" : result.classifier === "llm" ? "AI" : "rules";
       const clutterNote = result.filteredClutter > 0 ? `, ${result.filteredClutter} clutter archived` : "";
       toast(`Re-classified ${result.classified} bookmarks${rangeNote} with ${label}${clutterNote} (${result.totalUnread} unread).`);

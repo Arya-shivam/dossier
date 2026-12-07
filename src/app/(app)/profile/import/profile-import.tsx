@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-import { PageHeader } from "@/components/page-header";
+import { PageContainer, PageHeader } from "@/components/page-header";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -114,96 +114,97 @@ export function ProfileImport({
   }
 
   return (
-    <>
-      <PageHeader
-        title="Import from a resume"
-        description={`Start your profile from a resume you already have. Nothing goes into your profile until you've seen what was found. The file's text is deleted once you've chosen, or after ${keptFor} if you don't.`}
-        actions={
-          <Link href="/profile" className={buttonClassName("secondary")}>
-            Back to your profile
-          </Link>
-        }
-      />
-      <div ref={area} className="flex max-w-[816px] flex-col gap-6 px-10 max-sm:px-4 pb-20">
-        {phase === "choose" && (
-          <Card className="flex flex-col items-start gap-5">
-            {!aiReady && (
-              <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
-                No AI provider is set up yet, so nothing can read the resume.{" "}
-                <Link href="/settings?section=ai" className="font-medium text-warning underline underline-offset-2">
-                  Choose one in Settings → AI provider
-                </Link>
-              </p>
-            )}
-            {aiReady && !providerOption(provider).local && (
-              <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
-                The resume&apos;s text, contact details included, is sent to {providerOption(provider).vendor ?? "your AI server"} to sort
-                it into your profile.
-              </p>
-            )}
-            <div className="flex flex-col gap-2">
-              <label htmlFor={fileId} className="text-label text-muted">
-                Your resume, as PDF, Word (.docx) or Markdown (.md)
-              </label>
-              <input
-                id={fileId}
-                type="file"
-                accept=".pdf,.docx,.md,.markdown,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain"
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                className="text-sm file:mr-3 file:rounded-control file:border file:border-line-control file:bg-input file:px-3 file:py-2 file:text-sm file:text-ink hover:file:border-line-strong"
-              />
-            </div>
-            <Button aria-disabled={!aiReady || !file || uploading || undefined} onClick={() => void (aiReady && !uploading ? read() : undefined)}>
-              {uploading ? "Sending…" : "Read my resume →"}
-            </Button>
-          </Card>
-        )}
-
-        {phase === "reading" && (
-          <JobProgress
-            title="Reading your resume…"
-            steps={IMPORT_PROFILE_STEPS}
-            current={jobStep(IMPORT_PROFILE_STEPS, job)}
-            error={job?.status === "FAILED" ? job.error : null}
-            onRetry={() => void retry({ id: jobId! }).then((result) => toastResult(result).ok && setRevision((count) => count + 1))}
-            onBack={startOver}
-            backLabel="← Choose another file"
-          />
-        )}
-
-        {phase === "preview" && job?.result && (
-          <>
-            <Preview profile={job.result.profile} />
-            <Card className="flex flex-col gap-4">
-              <p className="text-sm text-muted">
-                <strong className="font-medium text-ink">Merge</strong> adds all this to your profile; where your profile already has the same
-                detail, role, degree or reference, what the resume says wins. <strong className="font-medium text-ink">Replace</strong> clears your
-                profile first.
-              </p>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button aria-disabled={applying || undefined} onClick={() => void (applying ? undefined : apply("merge"))}>
-                  Merge into my profile
-                </Button>
-                <Button variant="secondary" aria-disabled={applying || undefined} onClick={() => setConfirmReplace(true)}>
-                  Replace my profile…
-                </Button>
-                <Button variant="text" onClick={startOver}>
-                  Choose another file
-                </Button>
+    <PageHeader
+      title="Import from a resume"
+      description={`Start your profile from a resume you already have. Nothing goes into your profile until you've seen what was found. The file's text is deleted once you've chosen, or after ${keptFor} if you don't.`}
+      actions={
+        <Link href="/profile" className={buttonClassName("secondary")}>
+          Back to your profile
+        </Link>
+      }
+    >
+      <PageContainer>
+        <div ref={area} className="flex w-full max-w-[816px] flex-col gap-6">
+          {phase === "choose" && (
+            <Card className="flex flex-col items-start gap-5">
+              {!aiReady && (
+                <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
+                  No AI provider is set up yet, so nothing can read the resume.{" "}
+                  <Link href="/settings?section=ai" className="font-medium text-warning underline underline-offset-2">
+                    Choose one in Settings → AI provider
+                  </Link>
+                </p>
+              )}
+              {aiReady && !providerOption(provider).local && (
+                <p role="note" className="rounded-card bg-warning-surface px-4 py-3 text-meta text-warning">
+                  The resume&apos;s text, contact details included, is sent to {providerOption(provider).vendor ?? "your AI server"} to sort
+                  it into your profile.
+                </p>
+              )}
+              <div className="flex flex-col gap-2">
+                <label htmlFor={fileId} className="text-label text-muted">
+                  Your resume, as PDF, Word (.docx) or Markdown (.md)
+                </label>
+                <input
+                  id={fileId}
+                  type="file"
+                  accept=".pdf,.docx,.md,.markdown,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain"
+                  onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                  className="text-sm file:mr-3 file:rounded-control file:border file:border-line-control file:bg-input file:px-3 file:py-2 file:text-sm file:text-ink hover:file:border-line-strong"
+                />
               </div>
+              <Button aria-disabled={!aiReady || !file || uploading || undefined} onClick={() => void (aiReady && !uploading ? read() : undefined)}>
+                {uploading ? "Sending…" : "Read my resume →"}
+              </Button>
             </Card>
-            <ConfirmDialog
-              open={confirmReplace}
-              onOpenChange={setConfirmReplace}
-              title="Replace your profile?"
-              description="Your basics, skills, languages, roles, projects, education, publications and references are removed first; then your profile holds exactly what was read from the resume. Your applications and their documents stay as they are."
-              confirmLabel="Replace my profile"
-              onConfirm={() => void apply("replace")}
+          )}
+
+          {phase === "reading" && (
+            <JobProgress
+              title="Reading your resume…"
+              steps={IMPORT_PROFILE_STEPS}
+              current={jobStep(IMPORT_PROFILE_STEPS, job)}
+              error={job?.status === "FAILED" ? job.error : null}
+              onRetry={() => void retry({ id: jobId! }).then((result) => toastResult(result).ok && setRevision((count) => count + 1))}
+              onBack={startOver}
+              backLabel="← Choose another file"
             />
-          </>
-        )}
-      </div>
-    </>
+          )}
+
+          {phase === "preview" && job?.result && (
+            <>
+              <Preview profile={job.result.profile} />
+              <Card className="flex flex-col gap-4">
+                <p className="text-sm text-muted">
+                  <strong className="font-medium text-ink">Merge</strong> adds all this to your profile; where your profile already has the same
+                  detail, role, degree or reference, what the resume says wins. <strong className="font-medium text-ink">Replace</strong> clears your
+                  profile first.
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button aria-disabled={applying || undefined} onClick={() => void (applying ? undefined : apply("merge"))}>
+                    Merge into my profile
+                  </Button>
+                  <Button variant="secondary" aria-disabled={applying || undefined} onClick={() => setConfirmReplace(true)}>
+                    Replace my profile…
+                  </Button>
+                  <Button variant="text" onClick={startOver}>
+                    Choose another file
+                  </Button>
+                </div>
+              </Card>
+              <ConfirmDialog
+                open={confirmReplace}
+                onOpenChange={setConfirmReplace}
+                title="Replace your profile?"
+                description="Your basics, skills, languages, roles, projects, education, publications and references are removed first; then your profile holds exactly what was read from the resume. Your applications and their documents stay as they are."
+                confirmLabel="Replace my profile"
+                onConfirm={() => void apply("replace")}
+              />
+            </>
+          )}
+        </div>
+      </PageContainer>
+    </PageHeader>
   );
 }
 

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { PageBar } from "@/components/page-header";
+import { PAGE_CONTAINER_CLASS, PageBar } from "@/components/page-header";
+import { cn } from "@/lib/cn";
 
 /**
  * The top of an application's page (APP-1): the page bar with the breadcrumb,
@@ -40,7 +41,7 @@ export function ApplicationHeader({
         </div>
         <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>
       </PageBar>
-      <div className="flex flex-col gap-[18px] border-b border-line px-10 max-sm:px-4 pt-5">
+      <div className={cn(PAGE_CONTAINER_CLASS, "shrink-0 flex flex-col gap-[18px] border-b border-line pt-4")}>
         {meta.length > 0 && (
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-control text-muted">
             {meta.map((part) => (

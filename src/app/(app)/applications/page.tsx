@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { listSummary, resolveListParams, statusesIn } from "@/lib/applications-list";
 import { loadApplicationRows } from "@/lib/applications-data";
@@ -6,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { loadSettings } from "@/lib/settings-data";
 
 import { ApplicationsScreen } from "./applications-screen";
+import { ApplicationsOverview, OverviewSkeleton } from "../overviews";
 
 export const metadata: Metadata = { title: "Applications" };
 
@@ -29,6 +31,11 @@ export default async function ApplicationsPage({ searchParams }: PageProps<"/app
 
   return (
     <ApplicationsScreen
+      overview={
+        <Suspense fallback={<OverviewSkeleton wide />}>
+          <ApplicationsOverview />
+        </Suspense>
+      }
       params={params}
       rows={found.filter((row) => statusesIn(params.filter).includes(row.status))}
       counts={counts}

@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { DigestKind } from "@/generated/prisma/enums";
 import type { RepoActivity } from "@/lib/github/sync";
 import { prisma } from "@/lib/prisma";
 
 import { WorkScreen } from "./work-screen";
+import { OverviewSkeleton, WorkOverview } from "../overviews";
 
 export const metadata: Metadata = { title: "Work (GitHub)" };
 
@@ -35,6 +37,11 @@ export default async function WorkPage() {
 
   return (
     <WorkScreen
+      overview={
+        <Suspense fallback={<OverviewSkeleton wide />}>
+          <WorkOverview />
+        </Suspense>
+      }
       accounts={accounts.map((a) => ({
         id: a.id,
         username: a.username,

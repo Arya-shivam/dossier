@@ -107,6 +107,8 @@ describe("stored settings", () => {
       nightlyLastProblem: null,
       chromeHistoryPath: null,
       fieldTheoryPath: null,
+      xCookieCt0Enc: null,
+      xCookieAuthTokenEnc: null,
       usagePingId: null,
       usagePingDay: null,
       usagePingChoice: null,

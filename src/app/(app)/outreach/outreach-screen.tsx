@@ -4,7 +4,7 @@ import { ArrowUpRight, Building2, Briefcase, Mail, Paperclip, PenLine, RefreshCw
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 
 import { PageContainer, PageHeader } from "@/components/page-header";
 import { SyncRangePicker } from "@/components/sync-range-picker";
@@ -119,7 +119,9 @@ export function OutreachScreen({
   accounts,
   aiReady,
   prefill,
+  overview,
 }: {
+  overview?: ReactNode;
   leads: BookmarkHiringLead[];
   records: ColdEmailView[];
   accounts: { id: string; email: string; isPrimary: boolean }[];
@@ -298,37 +300,37 @@ export function OutreachScreen({
   const canSendDirect = accounts.length > 0 && Boolean(composer.toEmail.trim() && composer.subject.trim() && composer.body.trim());
 
   return (
-    <>
-      <PageHeader
-        title="Outreach"
-        description={`${leads.length} hiring ${leads.length === 1 ? "lead" : "leads"} from your bookmarks`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            {accounts.length > 0 && (
-              <SyncRangePicker
-                value={syncRange}
-                onChange={setSyncRange}
-                disabled={busy}
-                ariaLabel="Outreach reply sync range"
-              />
-            )}
-            <Button variant="secondary" onClick={checkReplies} disabled={busy || accounts.length === 0}>
-              <RefreshCw size={14} className={cn("mr-1.5", busy && "animate-spin")} />
-              {busy ? "Checking…" : "Check replies"}
+    <PageHeader
+      title="Outreach"
+      description={`${leads.length} hiring ${leads.length === 1 ? "lead" : "leads"} from your bookmarks`}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          {accounts.length > 0 && (
+            <SyncRangePicker
+              value={syncRange}
+              onChange={setSyncRange}
+              disabled={busy}
+              ariaLabel="Outreach reply sync range"
+            />
+          )}
+          <Button variant="secondary" onClick={checkReplies} disabled={busy || accounts.length === 0}>
+            <RefreshCw size={14} className={cn("mr-1.5", busy && "animate-spin")} />
+            {busy ? "Checking…" : "Check replies"}
+          </Button>
+          {accounts.length === 0 ? (
+            <Link href="/settings?section=google" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
+              Connect Gmail
+            </Link>
+          ) : (
+            <Button variant="primary" onClick={openBlankComposer}>
+              <PenLine size={14} className="mr-1.5" />
+              Compose email
             </Button>
-            {accounts.length === 0 ? (
-              <Link href="/settings?section=google" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
-                Connect Gmail
-              </Link>
-            ) : (
-              <Button variant="primary" onClick={openBlankComposer}>
-                <PenLine size={14} className="mr-1.5" />
-                Compose email
-              </Button>
-            )}
-          </div>
-        }
-      />
+          )}
+        </div>
+      }
+    >
+      {overview}
 
       <PageContainer>
         {/* ─── Hiring leads auto-extracted from X Bookmarks ─── */}
@@ -351,12 +353,12 @@ export function OutreachScreen({
                       type="button"
                       onClick={() => setLeadFilter(t.id)}
                       className={cn(
-                        "flex cursor-pointer items-center gap-1.5 border-b-2 pb-2.5 text-sm transition-colors",
-                        active ? "border-ink font-semibold text-ink" : "border-transparent font-medium text-muted hover:text-ink",
+                        "flex cursor-pointer items-center gap-1.5 border-b-2 pb-2.5 text-sm font-medium motion-safe:transition-[color,border-color] motion-safe:duration-200",
+                        active ? "border-ink text-ink" : "border-transparent text-muted hover:text-ink",
                       )}
                     >
                       <span>{t.label}</span>
-                      <span className={cn("text-xs tabular-nums", active ? "font-semibold text-ink" : "text-muted")}>{t.count}</span>
+                      <span className={cn("text-xs font-medium tabular-nums motion-safe:transition-colors motion-safe:duration-200", active ? "text-ink" : "text-muted")}>{t.count}</span>
                     </button>
                   );
                 })}
@@ -773,6 +775,6 @@ export function OutreachScreen({
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-    </>
+    </PageHeader>
   );
 }

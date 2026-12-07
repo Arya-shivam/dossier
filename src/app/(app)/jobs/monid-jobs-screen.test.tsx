@@ -73,15 +73,22 @@ describe("Monid multi-source job review", () => {
     expect(runMonidSearch).not.toHaveBeenCalled();
   });
 
-  it("shows actual source and partial evidence separately from destinations and saves reviewed provider facts", async () => {
+  it("renders compressed cards by default, expands details via dropdown, and saves reviewed provider facts", async () => {
     const user = userEvent.setup();
     render(<MonidJobsScreen configured />);
     await runSearch(user);
     const article = screen.getByRole("article", { name: "Backend engineer" });
     expect(within(article).getByText("Greenhouse", { exact: true })).toBeInTheDocument();
-    expect(within(article).getByText("Indexed snippet · partial evidence")).toBeInTheDocument();
     expect(within(article).getByRole("link", { name: /View source on Greenhouse/ })).toHaveAttribute("href", opportunity.sourceUrl);
-    expect(within(article).getByRole("link", { name: /Application link/ })).toHaveAttribute("href", "https://boards.greenhouse.io/river/jobs/123#app");
+    // Compressed by default: full evidence section and role form stay collapsed inside the View details dropdown.
+    expect(within(article).queryByRole("form", { name: "Review role: Backend engineer" })).not.toBeInTheDocument();
+    const toggle = within(article).getByRole("button", { name: "View details" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(toggle);
+    expect(within(article).getByRole("button", { name: "Hide details" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(article).getByText("Indexed snippet · partial evidence")).toBeInTheDocument();
+    expect(within(article).getAllByRole("link", { name: /Application link/ })[0]).toHaveAttribute("href", "https://boards.greenhouse.io/river/jobs/123#app");
     const role = within(article).getByRole("form", { name: "Review role: Backend engineer" });
     expect(within(role).getByLabelText("Company (optional)")).toHaveValue("River");
     expect(within(role).getByLabelText("Location (optional)")).toHaveValue("Remote");
@@ -96,7 +103,7 @@ describe("Monid multi-source job review", () => {
     expect(within(article).getAllByRole("form")).toHaveLength(1);
   });
 
-  it("pages without another paid search and preserves edits when switching source", async () => {
+  it("pages without another paid search and preserves edits across collapse/expand and source switching", async () => {
     const posts: DiscoveredOpportunity[] = Array.from({ length: 11 }, (_, index) => ({
       ...opportunity, externalId: `https://boards.greenhouse.io/river/jobs/${index}`,
       sourceUrl: `https://boards.greenhouse.io/river/jobs/${index}`, title: `Engineer ${index}`,
@@ -106,9 +113,19 @@ describe("Monid multi-source job review", () => {
     const user = userEvent.setup();
     render(<MonidJobsScreen configured />);
     await runSearch(user);
-    const company = within(screen.getByRole("article", { name: "Engineer 0" })).getByLabelText("Company (optional)");
+
+    const card0 = screen.getByRole("article", { name: "Engineer 0" });
+    await user.click(within(card0).getByRole("button", { name: "View details" }));
+    const company = within(card0).getByLabelText("Company (optional)");
     await user.clear(company);
     await user.type(company, "Unsaved company edit");
+
+    // Collapse and re-expand preserves unsaved edits.
+    await user.click(within(card0).getByRole("button", { name: "Hide details" }));
+    expect(within(card0).queryByLabelText("Company (optional)")).not.toBeInTheDocument();
+    await user.click(within(card0).getByRole("button", { name: "View details" }));
+    expect(within(card0).getByLabelText("Company (optional)")).toHaveValue("Unsaved company edit");
+
     expect(screen.queryByRole("article", { name: "Engineer 10" })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByRole("combobox", { name: "Review source" }), "linkedin");
     expect(screen.getByRole("article", { name: "LinkedIn engineer" })).toBeInTheDocument();
@@ -118,6 +135,29 @@ describe("Monid multi-source job review", () => {
     await user.click(screen.getByRole("button", { name: "Show more results · no new search" }));
     expect(screen.getByRole("article", { name: "Engineer 10" })).toBeInTheDocument();
     expect(runMonidSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows only postings from the last 24 hours (plus undated 24h-freshness indexed snippets)", async () => {
+    const freshIso = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+    const staleIso = new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString();
+    vi.mocked(runMonidSearch).mockResolvedValue({
+      ok: true,
+      data: searchResult({
+        posts: [
+          { ...opportunity, source: "x", externalId: "x-fresh", sourceUrl: "https://x.com/i/web/status/1", title: "Fresh X Engineer", postedAt: freshIso },
+          { ...opportunity, source: "x", externalId: "x-stale", sourceUrl: "https://x.com/i/web/status/2", title: "Stale X Engineer", postedAt: staleIso },
+          { ...opportunity, title: "Indexed Greenhouse Engineer", postedAt: undefined },
+        ],
+      }),
+    });
+    const user = userEvent.setup();
+    render(<MonidJobsScreen configured />);
+    await runSearch(user);
+
+    expect(screen.getByText("Last 24 hours only")).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Fresh X Engineer" })).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Indexed Greenhouse Engineer" })).toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Stale X Engineer" })).not.toBeInTheDocument();
   });
 
   it("keeps results and known charges visible alongside partial channel failures", async () => {

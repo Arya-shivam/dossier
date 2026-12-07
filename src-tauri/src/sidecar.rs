@@ -118,6 +118,13 @@ pub fn run_migrations_and_seed(
     Ok(())
 }
 
+/// Credentials for the Tauri loopback control server (ADR-019).
+#[derive(Debug, Clone)]
+pub struct ControlBridgeEnv {
+    pub port: u16,
+    pub token: String,
+}
+
 impl ManagedSidecar {
     /// Spawns `node server.js` strictly bound to `127.0.0.1:<app_port>` with
     /// desktop runtime environment variables (`DOSSIER_DESKTOP=1`).
@@ -125,6 +132,7 @@ impl ManagedSidecar {
         sidecar_root: &Path,
         paths: &RuntimePaths,
         database_url: &str,
+        control_bridge: Option<&ControlBridgeEnv>,
     ) -> Result<Self, String> {
         let server_dir = sidecar_root.join("server");
         let server_js = server_dir.join("server.js");
@@ -153,6 +161,11 @@ impl ManagedSidecar {
             .env("DATABASE_URL", database_url)
             .stdout(Stdio::from(stdout_log))
             .stderr(Stdio::from(stderr_log));
+
+        if let Some(bridge) = control_bridge {
+            cmd.env("DOSSIER_DESKTOP_CONTROL_PORT", bridge.port.to_string())
+                .env("DOSSIER_DESKTOP_CONTROL_TOKEN", &bridge.token);
+        }
 
         let bundled_ft_cli = sidecar_root
             .join("tools")

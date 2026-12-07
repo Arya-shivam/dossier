@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
+import { ConnectXButton } from "@/components/connect-x-button";
 import { SyncRangePicker } from "@/components/sync-range-picker";
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
@@ -18,11 +19,13 @@ import {
   runNightlyBriefingAction,
   saveGitHubClientAction,
   saveNightlySettingsAction,
+  saveXCookiesAction,
   syncGitHubWorkAction,
   updateGitHubAccountAreaAction,
 } from "@/lib/daily-briefing/actions";
 
 import type { ChromeProfileInfo } from "@/lib/learning/chrome-history";
+import type { SecretState } from "@/lib/secrets";
 import type { SyncRangeInput } from "@/lib/sync-range";
 
 import { SettingsSectionIntro } from "./settings-screen";
@@ -53,6 +56,9 @@ export type NightlySettingsView = {
   chromeProfiles: ChromeProfileInfo[];
   fieldTheoryPath: string;
   defaultFieldTheoryPath: string;
+  xCookieCt0State: SecretState;
+  xCookieAuthTokenState: SecretState;
+  desktopXConnectAvailable: boolean;
 };
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => ({
@@ -82,8 +88,13 @@ export function GitHubSection({
   const [cronHour, setCronHour] = useState(nightly.nightlyCronHour);
   const [chromePath, setChromePath] = useState(nightly.chromeHistoryPath);
   const [ftPath, setFtPath] = useState(nightly.fieldTheoryPath);
+  const [xCt0, setXCt0] = useState("");
+  const [xAuthToken, setXAuthToken] = useState("");
   const [syncRange, setSyncRange] = useState<SyncRangeInput>({ preset: "7d" });
   const [busy, startBusy] = useTransition();
+
+  const xCookiesSaved = nightly.xCookieCt0State === "set" && nightly.xCookieAuthTokenState === "set";
+  const hasAnyXCookie = nightly.xCookieCt0State !== "none" || nightly.xCookieAuthTokenState !== "none";
 
   const oauthReady = Boolean(client.id && (client.secretState === "set" || client.secretState === "env"));
 
@@ -128,6 +139,32 @@ export function GitHubSection({
     startBusy(async () => {
       toastResult(await runNightlyBriefingAction({ range: syncRange }));
       router.refresh();
+    });
+
+  const saveXCookies = () =>
+    startBusy(async () => {
+      const res = await saveXCookiesAction({
+        ct0: xCt0.trim() ? { action: "set", value: xCt0.trim() } : { action: "keep" },
+        authToken: xAuthToken.trim() ? { action: "set", value: xAuthToken.trim() } : { action: "keep" },
+      });
+      if (toastResult(res).ok) {
+        setXCt0("");
+        setXAuthToken("");
+        router.refresh();
+      }
+    });
+
+  const clearXCookies = () =>
+    startBusy(async () => {
+      const res = await saveXCookiesAction({
+        ct0: { action: "clear" },
+        authToken: { action: "clear" },
+      });
+      if (toastResult(res).ok) {
+        setXCt0("");
+        setXAuthToken("");
+        router.refresh();
+      }
     });
 
   const saveNightly = (next: { nightlyCronEnabled?: boolean; nightlyCronHour?: number; chromeHistoryPath?: string; fieldTheoryPath?: string }) =>
@@ -377,6 +414,73 @@ export function GitHubSection({
               onChange={(event) => setFtPath(event.target.value)}
               onBlur={() => saveNightly({ fieldTheoryPath: ftPath })}
             />
+          </div>
+
+          <div className="flex flex-col gap-3 border-t border-line pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0 flex-[1_1_280px]">
+                <h4 className="text-control font-medium text-ink">X Bookmarks automatic sync</h4>
+                <p className="text-meta text-muted">
+                  Sign into X once inside Almanac so bookmark sync runs automatically every day — even while Chrome is open. Session cookies are stored encrypted with AES-256-GCM and refreshed automatically.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className={cn("inline-flex items-center gap-1.5 text-meta font-medium", xCookiesSaved ? "text-success" : "text-muted")}>
+                  <span aria-hidden className={cn("size-2 rounded-full", xCookiesSaved ? "bg-success" : "bg-muted/50")} />
+                  {xCookiesSaved ? "Connected (AES-256-GCM)" : "Not connected"}
+                </span>
+                {nightly.desktopXConnectAvailable && (
+                  <ConnectXButton
+                    connected={xCookiesSaved}
+                    size="sm"
+                    showDisconnect
+                  />
+                )}
+              </div>
+            </div>
+
+            <details className="rounded-control border border-line/70 px-3.5 py-2.5">
+              <summary className="cursor-pointer text-meta font-medium text-muted hover:text-ink">
+                Advanced: paste X cookies manually ({xCookiesSaved ? "saved" : "optional"})
+              </summary>
+              <div className="mt-3 flex flex-col gap-3">
+                <p className="text-meta text-muted">
+                  Fallback for non-desktop installs: copy <code>ct0</code> and <code>auth_token</code> from{" "}
+                  <code>x.com</code> (DevTools → Application → Cookies → <code>https://x.com</code>).
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    label="ct0 cookie"
+                    type="password"
+                    placeholder={nightly.xCookieCt0State === "set" ? "Saved (leave blank to keep)" : "Paste ct0 value from x.com"}
+                    value={xCt0}
+                    onChange={(event) => setXCt0(event.target.value)}
+                  />
+                  <Input
+                    label="auth_token cookie"
+                    type="password"
+                    placeholder={nightly.xCookieAuthTokenState === "set" ? "Saved (leave blank to keep)" : "Paste auth_token value from x.com"}
+                    value={xAuthToken}
+                    onChange={(event) => setXAuthToken(event.target.value)}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={saveXCookies}
+                    disabled={busy || (!xCt0.trim() && !xAuthToken.trim())}
+                  >
+                    Save X cookies
+                  </Button>
+                  {hasAnyXCookie && (
+                    <Button variant="danger-outline" size="sm" onClick={clearXCookies} disabled={busy}>
+                      Clear saved cookies
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </details>
           </div>
         </div>
       </Card>

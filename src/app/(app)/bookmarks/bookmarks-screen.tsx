@@ -3,8 +3,9 @@
 import { ArrowUpRight, Check, ChevronDown, ChevronUp, Clock, LayoutGrid, List, Mail, Sparkles, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 
+import { ConnectXButton } from "@/components/connect-x-button";
 import { PageContainer, PageHeader } from "@/components/page-header";
 import { SyncRangePicker } from "@/components/sync-range-picker";
 import { toastResult } from "@/components/toast";
@@ -40,6 +41,8 @@ type BookmarkDigestView = {
   day: string;
   summary: string;
   nudges: BookmarkNudge[];
+  cliRan?: boolean;
+  cliWarning?: string | null;
 };
 
 type BookmarkView = {
@@ -101,10 +104,16 @@ export function BookmarksScreen({
   digest,
   bookmarks,
   jevConfigured,
+  xConnected,
+  desktopXConnectAvailable,
+  overview,
 }: {
+  overview?: ReactNode;
   digest: BookmarkDigestView | null;
   bookmarks: BookmarkView[];
   jevConfigured: boolean;
+  xConnected: boolean;
+  desktopXConnectAvailable: boolean;
 }) {
   const router = useRouter();
   const [busy, startBusy] = useTransition();
@@ -176,32 +185,39 @@ export function BookmarksScreen({
     setExpandedPosts((prev) => ({ ...prev, [id]: !prev[id] }));
 
   return (
-    <>
-      <PageHeader
-        title="Bookmarks"
-        description={`${counts.unread} unread · ${counts.job} hiring · ${counts.repo} repos and tools · ${counts.learn} articles`}
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <SyncRangePicker
-              value={syncRange}
-              onChange={setSyncRange}
-              disabled={busy}
-              ariaLabel="Bookmarks sync range"
-            />
-            {bookmarks.length > 0 && (
-              <Button variant="secondary" onClick={() => syncNow(false, true)} disabled={busy}>
-                {jevConfigured ? "Re-classify with Jev" : "Re-classify"}
-              </Button>
-            )}
-            <Button variant="secondary" onClick={() => syncNow(false)} disabled={busy}>
-              Re-import file
+    <PageHeader
+      title="Bookmarks"
+      description={`${counts.unread} unread · ${counts.job} hiring · ${counts.repo} repos and tools · ${counts.learn} articles`}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <SyncRangePicker
+            value={syncRange}
+            onChange={setSyncRange}
+            disabled={busy}
+            ariaLabel="Bookmarks sync range"
+          />
+          {desktopXConnectAvailable && !xConnected && (
+            <ConnectXButton connected={false} variant="primary" />
+          )}
+          {bookmarks.length > 0 && (
+            <Button variant="secondary" onClick={() => syncNow(false, true)} disabled={busy}>
+              {jevConfigured ? "Re-classify with Jev" : "Re-classify"}
             </Button>
-            <Button variant="primary" onClick={() => syncNow(true)} disabled={busy}>
-              {busy ? "Syncing…" : "Sync Field Theory now"}
-            </Button>
-          </div>
-        }
-      />
+          )}
+          <Button variant="secondary" onClick={() => syncNow(false)} disabled={busy}>
+            Re-import file
+          </Button>
+          <Button
+            variant={desktopXConnectAvailable && !xConnected ? "secondary" : "primary"}
+            onClick={() => syncNow(true)}
+            disabled={busy}
+          >
+            {busy ? "Syncing…" : "Sync Field Theory now"}
+          </Button>
+        </div>
+      }
+    >
+      {overview}
 
       <PageContainer>
         {/* Compact flat AI Nudges strip */}
@@ -224,8 +240,24 @@ export function BookmarksScreen({
               </div>
               <p className="mt-1 text-sm leading-snug text-muted">
                 {digest?.summary ??
-                  "Field Theory CLI is bundled in Almanac Desktop and syncs your X bookmarks automatically once a day (using your Chrome X session). Click Sync Field Theory now to run immediately."}
+                  "Field Theory CLI is bundled in Almanac Desktop and syncs your X bookmarks automatically once a day. Click Connect X once to enable background sync even while Chrome is open."}
               </p>
+              {digest && (digest.cliWarning || digest.cliRan === false) && (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-3 rounded-control border border-warning/40 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-ink">
+                  <p className="min-w-0 flex-1">
+                    <span className="font-semibold">Live X fetch didn&apos;t run:</span>{" "}
+                    {digest.cliWarning ??
+                      "Showing bookmarks from your local Field Theory cache. Connect X once so Almanac can sync automatically in the background."}
+                  </p>
+                  {desktopXConnectAvailable ? (
+                    <ConnectXButton connected={xConnected} size="sm" variant="primary" />
+                  ) : (
+                    <Link href="/settings?section=github" className="shrink-0 font-medium underline underline-offset-2">
+                      Configure X cookies →
+                    </Link>
+                  )}
+                </div>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-4 text-meta">
               <Link href="/settings?section=github" className="font-medium text-muted hover:text-ink">
@@ -292,14 +324,14 @@ export function BookmarksScreen({
                   type="button"
                   onClick={() => setTab(t.id)}
                   className={cn(
-                    "relative flex cursor-pointer items-center gap-1.5 border-b-2 pb-3 text-sm transition-colors",
+                    "relative flex cursor-pointer items-center gap-1.5 border-b-2 pb-3 text-sm font-medium motion-safe:transition-[color,border-color] motion-safe:duration-200",
                     active
-                      ? "border-ink font-semibold text-ink"
-                      : "border-transparent font-medium text-muted hover:text-ink",
+                      ? "border-ink text-ink"
+                      : "border-transparent text-muted hover:text-ink",
                   )}
                 >
                   <span>{t.label}</span>
-                  <span className={cn("text-xs tabular-nums", active ? "font-semibold text-ink" : "text-muted")}>
+                  <span className={cn("text-xs font-medium tabular-nums motion-safe:transition-colors motion-safe:duration-200", active ? "text-ink" : "text-muted")}>
                     {t.count}
                   </span>
                 </button>
@@ -521,6 +553,6 @@ export function BookmarksScreen({
           </div>
         )}
       </PageContainer>
-    </>
+    </PageHeader>
   );
 }

@@ -1,6 +1,6 @@
 {
   "name": "dossier.aien.me",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
@@ -15,10 +15,11 @@
     "test:e2e": "playwright test",
     "hash-password": "tsx scripts/hash-password.ts",
     "desktop:prepare": "node scripts/prepare-desktop-sidecar.mjs",
+    "desktop:version": "node scripts/bump-version.mjs",
     "desktop:check": "cargo check --manifest-path src-tauri/Cargo.toml",
     "desktop:smoke": "cargo test --manifest-path src-tauri/Cargo.toml --lib -- --ignored --nocapture",
     "desktop:dev": "cargo run --manifest-path src-tauri/Cargo.toml",
-    "desktop:build": "cargo tauri build"
+    "desktop:build": "node scripts/build-desktop.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",

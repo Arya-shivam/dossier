@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 
 import { isAiConfigured } from "@/lib/ai/config";
 import { googleConnection } from "@/lib/google/account";
@@ -8,6 +9,7 @@ import { loadSettings } from "@/lib/settings-data";
 import { userTimeZone } from "@/lib/time-zone";
 
 import { InboxScreen } from "./inbox-screen";
+import { InboxOverview, OverviewSkeleton } from "../overviews";
 
 export const metadata: Metadata = { title: "Inbox" };
 
@@ -30,6 +32,11 @@ export default async function InboxPage() {
   ]);
   return (
     <InboxScreen
+      overview={
+        <Suspense fallback={<OverviewSkeleton count={2} />}>
+          <InboxOverview />
+        </Suspense>
+      }
       inbox={inbox}
       connected={connection.status === "connected" && connection.canRead && settings.gmailRead}
       configured={connection.status !== "not-configured"}

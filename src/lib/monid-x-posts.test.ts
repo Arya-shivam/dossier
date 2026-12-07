@@ -24,6 +24,59 @@ describe("Monid X source normalization", () => {
     expect(normalizeMonidPosts({ found: false, data: { items: [] } })).toEqual([]);
   });
 
+  it("normalizes ScrapeCreators /twitter/search-posts output including note_tweet text, timestamps and 10-post cap", () => {
+    const createdAt = "Thu Dec 03 18:45:00 +0000 2026";
+    const scPost = {
+      rest_id: "1999888777",
+      url: "https://x.com/acme/status/1999888777",
+      core: { user_results: { result: { core: { screen_name: "acme", name: "Acme" } } } },
+      legacy: {
+        id_str: "1999888777",
+        full_text: "Short preview...",
+        created_at: createdAt,
+      },
+      note_tweet: {
+        note_tweet_results: {
+          result: {
+            text: "We are hiring a Staff Backend Engineer!\nApply: https://acme.com/careers",
+          },
+        },
+      },
+    };
+    const fallbackPost = {
+      rest_id: "1999888778",
+      core: { user_results: { result: { legacy: { screen_name: "builder" } } } },
+      legacy: {
+        full_text: "Hiring Frontend Engineer — DM open",
+        created_at: createdAt,
+      },
+    };
+    expect(normalizeMonidPosts({ success: true, posts: [scPost, scPost, fallbackPost] })).toEqual([
+      {
+        postId: "1999888777",
+        sourceUrl: "https://x.com/i/web/status/1999888777",
+        text: "We are hiring a Staff Backend Engineer!\nApply: https://acme.com/careers",
+        author: "@acme",
+        postedAt: new Date(createdAt).toISOString(),
+      },
+      {
+        postId: "1999888778",
+        sourceUrl: "https://x.com/i/web/status/1999888778",
+        text: "Hiring Frontend Engineer — DM open",
+        author: "@builder",
+        postedAt: new Date(createdAt).toISOString(),
+      },
+    ]);
+
+    const fifteen = Array.from({ length: 15 }, (_, i) => ({
+      rest_id: String(2000000 + i),
+      legacy: { full_text: `Hiring Engineer #${i}`, created_at: createdAt },
+    }));
+    expect(normalizeMonidPosts({ success: true, posts: fifteen })).toHaveLength(10);
+    expect(() => normalizeMonidPosts({ success: false, posts: [] })).toThrow("invalid");
+    expect(() => normalizeMonidPosts({ success: true, posts: [{ ...scPost, url: "https://x.com/acme/status/999" }] })).toThrow("invalid");
+  });
+
 });
 
 describe("review-only role suggestions", () => {

@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 
+import { PAGE_CONTAINER_CLASS } from "@/components/page-header";
 import { StatusDot } from "@/components/ui/status-dot";
 import type { ApplicationStatus } from "@/generated/prisma/enums";
 import type { ApplicationRow } from "@/lib/applications-data";
@@ -78,7 +79,7 @@ export function Board({
     >
       {/* Relative, so screen-reader-only text inside is clipped with the rest
           instead of widening the page. */}
-      <div className="relative min-h-0 flex-1 scrollbar-subtle overflow-x-auto overflow-y-hidden px-10 max-sm:px-4 pt-1.5 pb-5">
+      <div className={cn(PAGE_CONTAINER_CLASS, "relative min-h-0 flex-1 scrollbar-subtle overflow-x-auto overflow-y-hidden pt-1.5 pb-5")}>
         <div className="flex h-full w-max items-stretch gap-3.5">
           {statuses.map((status) => {
             const cards = byNewest.filter((row) => row.status === status);

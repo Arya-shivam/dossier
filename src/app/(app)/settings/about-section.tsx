@@ -7,6 +7,7 @@ import { toast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Toggle } from "@/components/ui/toggle";
+import { requestOpenUpdateDialog } from "@/lib/desktop-updater";
 import { RELEASES_REPOSITORY, REPOSITORY_URL, UPGRADE_GUIDE_URL, type Release } from "@/lib/releases";
 
 import { chooseUsagePing } from "../actions";
@@ -45,7 +46,17 @@ const LINK = "font-medium text-ink underline underline-offset-2";
  * Settings → About (E10-9, SET-12): facts about this install, and the update
  * check: daily while it's on, and whenever asked.
  */
-export function AboutSection({ facts, usagePing, updates }: { facts: AboutFacts; usagePing: UsagePingView; updates: UpdatesView }) {
+export function AboutSection({
+  facts,
+  usagePing,
+  updates,
+  desktopMode = false,
+}: {
+  facts: AboutFacts;
+  usagePing: UsagePingView;
+  updates: UpdatesView;
+  desktopMode?: boolean;
+}) {
   const [check, setCheck] = useState<Check>(updates.available ? { status: "newer", ...updates.available } : { status: "idle" });
   const [daily, setDaily] = useState(updates.daily);
   const [pinging, setPinging] = useState(usagePing.choice === "on");
@@ -143,6 +154,11 @@ export function AboutSection({ facts, usagePing, updates }: { facts: AboutFacts;
         <Button variant="secondary" aria-disabled={check.status === "checking" || undefined} onClick={() => check.status !== "checking" && void run()}>
           {check.status === "checking" ? "Checking…" : "Check for updates"}
         </Button>
+        {desktopMode && (
+          <Button variant="primary" onClick={() => requestOpenUpdateDialog()}>
+            Open desktop updater
+          </Button>
+        )}
         <p role="status" className="text-control text-muted">
           {check.status === "latest" && "You're on the latest version."}
           {check.status === "unknown" && "Couldn't check for updates right now."}

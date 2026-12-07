@@ -12,6 +12,7 @@ import { userTimeZone } from "@/lib/time-zone";
 
 import { Dashboard } from "./dashboard";
 import { CalendarSkeleton, DashboardCalendar } from "./dashboard-calendar";
+import { DashboardOverview, OverviewSkeleton } from "./overviews";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -34,6 +35,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   ]);
   return (
     <Dashboard
+      overview={
+        <Suspense fallback={<OverviewSkeleton inset={false} count={4} />}>
+          <DashboardOverview />
+        </Suspense>
+      }
       figures={figures}
       firstName={name.trim().split(/\s+/)[0] ?? ""}
       period={dayPeriod(hourIn(timeZone))}

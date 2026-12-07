@@ -223,7 +223,7 @@ export function FunnelChart({ funnel }: { funnel: readonly FunnelStep[] }) {
           {labels}
           {/* The picture; the labels above and the table below have the same numbers for screen readers and keyboards. */}
           <div ref={picture} aria-hidden="true" className="relative" style={{ height }}>
-            <svg viewBox={`0 0 ${WIDTH} ${height}`} preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible">
+            <svg viewBox={`0 0 ${WIDTH} ${height}`} preserveAspectRatio="none" className="almanac-bar-expand absolute inset-0 size-full overflow-visible">
               {funnel.map((step, index) => {
                 const key = `stage-${step.stage}`;
                 const size = step.count * unit;
