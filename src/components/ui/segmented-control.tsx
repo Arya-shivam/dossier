@@ -38,8 +38,7 @@ export function SegmentedControl<T extends string>({
       orientation="horizontal"
       onValueChange={onValueChange as ((value: string) => void) | undefined}
       className={cn(
-        "inline-flex w-fit bg-track p-[3px]",
-        "rounded-full",
+        "inline-flex w-fit rounded-control bg-track p-[3px]",
         className,
       )}
       {...props}
@@ -49,10 +48,10 @@ export function SegmentedControl<T extends string>({
           key={option.value}
           value={option.value}
           className={cn(
-            "font-medium text-ink motion-safe:transition-[background-color,color,box-shadow] motion-safe:duration-200 disabled:cursor-not-allowed disabled:text-muted data-[state=checked]:bg-card data-[state=checked]:shadow-raised",
+            "font-medium text-muted motion-safe:transition-[background-color,color,box-shadow] motion-safe:duration-200 hover:text-ink disabled:cursor-not-allowed disabled:text-faint data-[state=checked]:bg-card-inner data-[state=checked]:text-ink data-[state=checked]:shadow-raised",
             size === "md"
-              ? "rounded-full px-3.5 py-[7px] text-control"
-              : "rounded-full px-3 py-1.5 text-meta",
+              ? "rounded-[8px] px-3.5 py-1.5 text-control"
+              : "rounded-[7px] px-2.5 py-1 text-meta",
           )}
         >
           {option.label}

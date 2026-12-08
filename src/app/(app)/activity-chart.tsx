@@ -12,8 +12,8 @@ import type { WeekActivity } from "@/lib/dashboard";
 // hover, and the numbers as a table for everyone else.
 
 const SERIES = [
-  { key: "created", label: "Started", swatch: "bg-muted" },
-  { key: "sent", label: "Sent", swatch: "bg-status-sent" },
+  { key: "created", label: "Started", swatch: "bg-primary" },
+  { key: "sent", label: "Sent", swatch: "bg-lime" },
 ] as const;
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -27,10 +27,10 @@ export function ActivityChart({ weeks }: { weeks: WeekActivity[] }) {
   const every = Math.max(1, Math.ceil(weeks.length / 6));
 
   return (
-    <section aria-labelledby="activity-heading" className="col-span-full flex flex-col gap-5 rounded-panel border border-line-card bg-card p-7">
+    <section aria-labelledby="activity-heading" className="col-span-full flex flex-col gap-5 rounded-panel border border-line-card bg-card p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <h2 id="activity-heading" className="font-serif text-section">
+          <h2 id="activity-heading" className="text-section text-ink">
             Week by week
           </h2>
           <p className="text-control text-muted">
@@ -41,7 +41,7 @@ export function ActivityChart({ weeks }: { weeks: WeekActivity[] }) {
           <ul aria-label="Legend" className="flex gap-4 text-meta text-muted">
             {SERIES.map((series) => (
               <li key={series.key} className="flex items-center gap-1.5">
-                <span aria-hidden="true" className={`size-2.5 rounded-[2px] ${series.swatch}`} />
+                <span aria-hidden="true" className={`size-2.5 rounded-full ${series.swatch}`} />
                 {series.label}
               </li>
             ))}
@@ -52,8 +52,8 @@ export function ActivityChart({ weeks }: { weeks: WeekActivity[] }) {
       {weeks.length > 0 && (
         <>
           {/* The picture; the table below has the same numbers for screen readers and keyboards. */}
-          <div aria-hidden="true" className="flex gap-3">
-            <div className="flex h-[140px] flex-col justify-between text-right text-label text-muted tabular-nums">
+          <div aria-hidden="true" className="flex gap-3 rounded-[12px] border border-line-card bg-card-inner p-4 shadow-raised">
+            <div className="flex h-[140px] flex-col justify-between text-right text-label text-faint tabular-nums">
               <span className="-mt-2">{max}</span>
               <span className="-mb-2">0</span>
             </div>
@@ -65,17 +65,17 @@ export function ActivityChart({ weeks }: { weeks: WeekActivity[] }) {
                     key={week.start.toISOString()}
                     onPointerEnter={() => setHovered(index)}
                     onPointerLeave={() => setHovered((current) => (current === index ? null : current))}
-                    className="relative flex h-full flex-1 items-end justify-center gap-[2px] px-[1px]"
+                    className="relative flex h-full flex-1 items-end justify-center gap-[3px] px-[2px]"
                   >
                     {SERIES.map((series, seriesIndex) => (
                       <span
                         key={series.key}
-                        className={`almanac-bar-rise w-full max-w-[10px] rounded-t-[4px] motion-safe:transition-opacity ${series.swatch} ${hovered !== null && hovered !== index ? "opacity-50" : ""}`}
+                        className={`almanac-bar-rise w-full max-w-[12px] rounded-full motion-safe:transition-opacity ${series.swatch} ${hovered !== null && hovered !== index ? "opacity-45" : ""}`}
                         style={
                           {
                             height: `${(week[series.key] / max) * 100}%`,
-                            minHeight: week[series.key] > 0 ? 2 : 0,
-                            "--stagger": `${index * 28 + seriesIndex * 40}ms`,
+                            minHeight: week[series.key] > 0 ? 4 : 0,
+                            "--stagger": `${index * 26 + seriesIndex * 36}ms`,
                           } as CSSProperties
                         }
                       />

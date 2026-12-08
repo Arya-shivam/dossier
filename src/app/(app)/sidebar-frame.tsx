@@ -55,46 +55,48 @@ export function SidebarFrame({
 
   return (
     <CollapsedContext value={{ collapsed, expand: () => change(false) }}>
-      <aside
-        data-collapsed={collapsed || undefined}
-        className={cn(
-          "almanac-sidebar group/sidebar sticky top-0 flex h-screen shrink-0 flex-col self-start overflow-x-hidden overflow-y-auto border-r border-line bg-sidebar motion-safe:transition-[width] motion-safe:duration-200",
-          collapsed ? "w-12" : "w-[260px]",
-        )}
-      >
-        <div
+      <div className="almanac-sidebar-wrap shrink-0 p-2.5 pr-0 sm:p-3 sm:pr-0">
+        <aside
+          data-collapsed={collapsed || undefined}
           className={cn(
-            "group/header relative flex items-center gap-2 border-b border-line",
-            collapsed ? "justify-center px-1 py-3" : "pt-3 pr-3 pb-4 pl-4",
+            "almanac-sidebar group/sidebar sticky top-0 flex h-full shrink-0 flex-col self-start overflow-x-hidden overflow-y-auto rounded-panel border border-line-card bg-sidebar scrollbar-subtle motion-safe:transition-[width] motion-safe:duration-200",
+            collapsed ? "w-[58px]" : "w-[248px]",
           )}
         >
           <div
             className={cn(
-              "flex min-w-0 flex-1 items-center gap-2",
-              // Collapsed, the logo and the expand button share one slot.
-              collapsed &&
-                "flex-none group-hover/header:opacity-0 group-has-[button:focus-visible]/header:opacity-0 motion-safe:transition-opacity",
+              "group/header relative flex items-center gap-2.5",
+              collapsed ? "justify-center px-1.5 py-3.5" : "px-3.5 pt-3.5 pb-2.5",
             )}
           >
-            {brand}
+            <div
+              className={cn(
+                "flex min-w-0 flex-1 items-center gap-2.5",
+                // Collapsed, the logo and the expand button share one slot.
+                collapsed &&
+                  "flex-none group-hover/header:opacity-0 group-has-[button:focus-visible]/header:opacity-0 motion-safe:transition-opacity",
+              )}
+            >
+              {brand}
+            </div>
+            <button
+              type="button"
+              hidden={phone}
+              onClick={toggle}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className={cn(
+                "grid size-7 shrink-0 place-items-center rounded-[8px] text-muted hover:bg-hover hover:text-ink",
+                collapsed &&
+                  "absolute inset-0 m-auto size-8 bg-card-inner opacity-0 shadow-raised group-hover/header:opacity-100 focus-visible:opacity-100 motion-safe:transition-opacity",
+              )}
+            >
+              <Icon size={15} aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            hidden={phone}
-            onClick={toggle}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className={cn(
-              "grid size-7 shrink-0 place-items-center rounded-control text-muted hover:bg-hover hover:text-ink",
-              collapsed &&
-                "absolute inset-0 m-auto size-8 bg-surface opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 motion-safe:transition-opacity",
-            )}
-          >
-            <Icon size={16} aria-hidden="true" />
-          </button>
-        </div>
-        {children}
-      </aside>
+          {children}
+        </aside>
+      </div>
     </CollapsedContext>
   );
 }

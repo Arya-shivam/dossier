@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { loadMorningBriefing } from "@/lib/daily-briefing/data";
+import { loadDashboardShowcase } from "@/lib/daily-briefing/dashboard-showcase";
 import { periodFromParam } from "@/lib/dashboard";
 import { waitingByApplication } from "@/lib/google/inbox-data";
 import { loadDashboard } from "@/lib/dashboard-data";
@@ -11,10 +12,26 @@ import { loadSettings } from "@/lib/settings-data";
 import { userTimeZone } from "@/lib/time-zone";
 
 import { Dashboard } from "./dashboard";
+import { DashboardBento } from "./dashboard-bento";
 import { CalendarSkeleton, DashboardCalendar } from "./dashboard-calendar";
 import { DashboardOverview, OverviewSkeleton } from "./overviews";
 
 export const metadata: Metadata = { title: "Dashboard" };
+
+async function DashboardShowcase({ timeZone }: { timeZone?: string }) {
+  const data = await loadDashboardShowcase(timeZone);
+  return <DashboardBento data={data} />;
+}
+
+function ShowcaseSkeleton() {
+  return (
+    <div role="status" aria-label="Loading dashboard charts" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div key={index} className="almanac-shimmer h-[288px] rounded-panel border border-line-card bg-card" />
+      ))}
+    </div>
+  );
+}
 
 /**
  * Where the search stands (PRD §6.7). Read fresh on every visit, so a status
@@ -35,6 +52,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/">) {
   ]);
   return (
     <Dashboard
+      showcase={
+        <Suspense fallback={<ShowcaseSkeleton />}>
+          <DashboardShowcase timeZone={timeZone} />
+        </Suspense>
+      }
       overview={
         <Suspense fallback={<OverviewSkeleton inset={false} count={4} />}>
           <DashboardOverview />

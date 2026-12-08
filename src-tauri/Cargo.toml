@@ -1,6 +1,6 @@
 [package]
 name = "dossier-desktop"
-version = "1.9.3"
+version = "1.9.4"
 description = "Dossier — local-first desktop job search & career workspace (Option C Tauri v2 shell)"
 authors = ["Dossier Maintainers"]
 license = "AGPL-3.0-only"

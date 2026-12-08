@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import { PageBarIcon } from "./page-bar-icon";
 
 /** Shared fluid content wrapper so every header and screen body share identical left/right edges. */
-export const PAGE_CONTAINER_CLASS = "mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-8";
+export const PAGE_CONTAINER_CLASS = "mx-auto w-full max-w-[1440px] px-5 sm:px-7 lg:px-8";
 
 export type PageHeaderProps = {
   title: ReactNode;
@@ -22,25 +22,23 @@ export type PageHeaderProps = {
 };
 
 /**
- * The bar across the top of every signed-in screen: the section's icon, the
- * screen's title and its actions. When `children` is supplied, the page body
- * renders inside `.almanac-scroll-body` strictly below the bar so cards never
- * scroll behind the Good Morning / page bar or sidebar.
+ * Clean BoardUI-style top page header: crisp title + subtle subtitle + right-aligned actions
+ * over pure white workspace surface, pinned cleanly above `.almanac-scroll-body`.
  */
 export function PageHeader({ title, description, actions, before, children, scroll = true }: PageHeaderProps) {
   const desc = description ? (
-    <div className={cn(PAGE_CONTAINER_CLASS, "pt-1 pb-4")}>
-      <p className="almanac-page-desc max-w-[760px] text-lead text-pretty text-muted">{description}</p>
+    <div className={cn(PAGE_CONTAINER_CLASS, "pt-3 pb-4")}>
+      <p className="max-w-[760px] text-[13.5px] leading-relaxed text-pretty text-muted">{description}</p>
     </div>
   ) : (
-    <div aria-hidden="true" className="h-3" />
+    <div aria-hidden="true" className="h-4" />
   );
 
   const bar = (
     <PageBar>
       <div className="flex min-w-0 items-center gap-3">
         {before ?? <PageBarIcon />}
-        <h1 className="font-serif text-title text-pretty text-ink">{title}</h1>
+        <h1 className="text-title text-pretty text-ink">{title}</h1>
       </div>
       {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </PageBar>
@@ -52,7 +50,7 @@ export function PageHeader({ title, description, actions, before, children, scro
         {bar}
         <div
           className={cn(
-            "almanac-scroll-body flex min-h-0 flex-1 flex-col",
+            "almanac-scroll-body flex min-h-0 flex-1 flex-col bg-surface",
             scroll ? "overflow-y-auto scrollbar-subtle" : "overflow-hidden",
           )}
         >
@@ -72,17 +70,14 @@ export function PageHeader({ title, description, actions, before, children, scro
 }
 
 /**
- * The bar itself, for screens that fill it some other way (a loading
- * skeleton, an error). Pinned above `.almanac-scroll-body` so content never
- * slides behind it.
+ * The pinned top header bar itself, sitting cleanly on the white workspace canvas
+ * with a crisp bottom hairline divider.
  */
 export function PageBar({ children }: { children: ReactNode }) {
   return (
-    <div className="almanac-pagebar-wrap relative z-20 shrink-0 -mx-px bg-paper pt-2">
-      <div className="almanac-pagebar rounded-t-panel border border-b-0 border-line-card bg-surface">
-        <div className={cn("almanac-pagebar-inner flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-3", PAGE_CONTAINER_CLASS, "pt-5 pb-4")}>
-          {children}
-        </div>
+    <div className="almanac-pagebar-wrap relative z-20 shrink-0 border-b border-line bg-surface">
+      <div className={cn("almanac-pagebar-inner flex min-h-[68px] flex-wrap items-center justify-between gap-x-6 gap-y-3", PAGE_CONTAINER_CLASS, "py-3.5")}>
+        {children}
       </div>
     </div>
   );

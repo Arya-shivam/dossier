@@ -528,7 +528,7 @@ export function ResumeWorkspace({
       {/* Import PDF Modal */}
       <Dialog.Root open={importOpen} onOpenChange={(open) => !importingPdf && setImportOpen(open)}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/40 backdrop-blur-[1px]" />
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/40" />
           <Dialog.Content className="fixed top-1/2 left-1/2 z-50 flex max-h-[90vh] w-[min(520px,94vw)] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-panel border border-line-card bg-card p-6 shadow-xl">
             <div className="flex items-start justify-between gap-3">
               <div className="flex flex-col gap-1">

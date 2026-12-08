@@ -14,13 +14,12 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const { next } = await searchParams;
 
   return (
-    <main className="almanac-login relative flex min-h-screen items-center justify-center p-6">
-      <div aria-hidden="true" className="almanac-wallpaper" />
-      <div className="flex w-full max-w-[440px] flex-col gap-8 rounded-panel border border-line-card bg-card p-8 sm:p-10">
+    <main className="almanac-login relative flex min-h-screen items-center justify-center bg-canvas p-6">
+      <div className="flex w-full max-w-[440px] flex-col gap-8 rounded-panel border border-line-card bg-surface p-8 shadow-page sm:p-10">
         <div className="flex flex-col items-start gap-2">
           <BrandMark className="size-10" />
           <div className="flex flex-col">
-            <div className="font-serif text-[30px] font-medium tracking-[-0.01em]">Almanac</div>
+            <div className="text-[28px] font-semibold tracking-[-0.025em] text-ink">Almanac</div>
             <div className="text-sm text-muted">Your daily hub &amp; career workspace</div>
           </div>
         </div>

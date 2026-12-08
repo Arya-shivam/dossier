@@ -10,9 +10,7 @@ import {
   COLOR_SCHEME_COOKIE,
   parseColorScheme,
   parseSidebarCollapsed,
-  parseSurfaceStyle,
   SIDEBAR_COOKIE,
-  SURFACE_STYLE_COOKIE,
 } from "@/lib/ui-preferences";
 import { rememberBrowserTimeZone, userTimeZone } from "@/lib/time-zone";
 import { checkForUpdatesDaily, updateNotice } from "@/lib/update-check";
@@ -23,9 +21,8 @@ import { Sidebar } from "./sidebar";
 import { UsagePingDialog } from "./usage-ping-dialog";
 
 /**
- * The signed-in shell: sidebar on the left, the screen on the right. Routes
- * outside the (app) group, such as /login, render without it. Every page
- * inside needs a session.
+ * The signed-in shell: floating rounded sidebar on the left, clean white workspace
+ * on the right (BoardUI-inspired layout). Every page inside needs a session.
  */
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   // Proxy already redirects signed-out visitors; this is the check next to the data.
@@ -46,8 +43,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const userName = name.trim() || "New user";
 
   return (
-    <div className="almanac-shell relative flex min-h-screen">
-      <div aria-hidden="true" className="almanac-wallpaper" />
+    <div className="almanac-shell relative flex min-h-screen bg-surface">
       <a
         href="#main"
         className="fixed top-3 left-3 z-50 -translate-y-[200%] rounded-control bg-primary px-4 py-2.5 text-sm font-medium text-on-primary hover:text-on-primary focus:translate-y-0"
@@ -61,16 +57,13 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         collapsed={parseSidebarCollapsed(jar.get(SIDEBAR_COOKIE)?.value)}
         counts={waiting > 0 ? { "/inbox": waiting } : undefined}
         colorScheme={parseColorScheme(jar.get(COLOR_SCHEME_COOKIE)?.value)}
-        surfaceStyle={parseSurfaceStyle(jar.get(SURFACE_STYLE_COOKIE)?.value)}
         desktopMode={isDesktopMode()}
       />
-      {/* The screen sits in a panel inset from the shell. In glass mode the
-          meadow wallpaper frames both the sidebar and this frosted workspace. */}
-      <div className="almanac-main-wrap flex min-w-0 flex-1 flex-col bg-paper px-2 pb-2">
+      <div className="almanac-main-wrap flex min-w-0 flex-1 flex-col bg-surface">
         <main
           id="main"
           tabIndex={-1}
-          className="almanac-main relative flex min-w-0 flex-1 flex-col rounded-b-panel border border-t-0 border-line-card bg-surface focus:outline-none"
+          className="almanac-main relative flex min-w-0 flex-1 flex-col bg-surface focus:outline-none"
         >
           {children}
         </main>

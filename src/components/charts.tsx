@@ -4,51 +4,58 @@ import type { CSSProperties, ReactNode } from "react";
 import { AnimatedNumber } from "@/components/animated-number";
 import { cn } from "@/lib/cn";
 
-// Small server-rendered charts with GPU-accelerated from-zero CSS animations.
-// Each one carries its numbers in words for screen readers (`aria-label` / a
-// visible legend); the drawing is hidden.
+// Server-rendered charts and BoardUI-inspired stat tiles with smooth CSS animations.
+// Each chart carries its numbers in words for screen readers (`aria-label`).
 
-/** One bar per day, oldest first; today's bar is mint. Rises smoothly from zero on load. */
+/** One capsule bar per day inside a soft gray track, BoardUI lime green. */
 export function DayBars({ values, label, className }: { values: number[]; label: string; className?: string }) {
   const max = Math.max(1, ...values);
   return (
-    <div role="img" aria-label={label} className={cn("flex h-11 items-end gap-[3px]", className)}>
+    <div role="img" aria-label={label} className={cn("flex h-11 items-end gap-[4px]", className)}>
       {values.map((value, index) => (
         <span
           key={index}
-          className={cn(
-            "almanac-bar-rise flex-1 rounded-[3px] motion-safe:transition-[opacity,filter] hover:brightness-110",
-            index === values.length - 1 ? "bg-mint" : value > 0 ? "bg-ink/75" : "bg-line",
+          className="relative flex h-full flex-1 items-end overflow-hidden rounded-full bg-track"
+        >
+          {value > 0 && (
+            <span
+              className={cn(
+                "almanac-bar-rise w-full rounded-full motion-safe:transition-[opacity,filter] hover:brightness-105",
+                index === values.length - 1 ? "bg-lime-deep" : "bg-lime",
+              )}
+              style={
+                {
+                  height: `${Math.max(16, (value / max) * 100)}%`,
+                  "--stagger": `${index * 22}ms`,
+                } as CSSProperties
+              }
+            />
           )}
-          style={
-            {
-              height: value > 0 ? `${Math.max(10, (value / max) * 100)}%` : 2,
-              "--stagger": `${index * 24}ms`,
-            } as CSSProperties
-          }
-        />
+        </span>
       ))}
     </div>
   );
 }
 
-/** One square per day, darker for more: a GitHub-style activity strip. */
+/** One rounded square per day, BoardUI purple/violet contribution ramp. */
 export function Heatstrip({ values, label }: { values: number[]; label: string }) {
   const max = Math.max(1, ...values);
+  const levelClass = (value: number) => {
+    if (value <= 0) return "bg-heat-0";
+    const ratio = value / max;
+    if (ratio <= 0.25) return "bg-heat-1";
+    if (ratio <= 0.55) return "bg-heat-2";
+    if (ratio <= 0.8) return "bg-heat-3";
+    return "bg-heat-4";
+  };
+
   return (
-    <div role="img" aria-label={label} className="grid grid-flow-col grid-rows-7 gap-[3px] overflow-x-auto">
+    <div role="img" aria-label={label} className="grid grid-flow-col grid-rows-7 gap-[4px] overflow-x-auto">
       {values.map((value, index) => (
         <span
           key={index}
-          className={cn("almanac-heat-pop size-3 rounded-[2px]", value === 0 && "bg-line")}
-          style={
-            {
-              ...(value > 0
-                ? { backgroundColor: `color-mix(in oklab, var(--color-mint) ${25 + (value / max) * 75}%, transparent)` }
-                : {}),
-              "--stagger": `${Math.min(index, 28) * 10}ms`,
-            } as CSSProperties
-          }
+          className={cn("almanac-heat-pop size-3 rounded-[3.5px]", levelClass(value))}
+          style={{ "--stagger": `${Math.min(index, 28) * 9}ms` } as CSSProperties}
         />
       ))}
     </div>
@@ -62,7 +69,7 @@ export function StackedBar({ segments, className }: { segments: Segment[]; class
   const present = segments.filter((segment) => segment.value > 0);
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      <div aria-hidden="true" className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-line">
+      <div aria-hidden="true" className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-track">
         <div className="almanac-bar-expand flex h-full w-full gap-0.5">
           {present.map((segment) => (
             <span key={segment.label} style={{ flex: segment.value, backgroundColor: segment.color }} />
@@ -74,7 +81,7 @@ export function StackedBar({ segments, className }: { segments: Segment[]; class
           const body = (
             <>
               <span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: segment.color }} />
-              {segment.label} <span className="font-medium text-ink tabular-nums">{segment.value}</span>
+              {segment.label} <span className="font-semibold text-ink tabular-nums">{segment.value}</span>
             </>
           );
           return (
@@ -101,7 +108,7 @@ export function ProgressRing({ done, total, label, size = 56 }: { done: number; 
   return (
     <div role="img" aria-label={`${label}: ${done} of ${total}`} className="relative shrink-0" style={{ width: size, height: size }}>
       <svg viewBox="0 0 36 36" className="size-full -rotate-90">
-        <circle cx="18" cy="18" r={r} fill="none" strokeWidth="3.5" className="stroke-line" />
+        <circle cx="18" cy="18" r={r} fill="none" strokeWidth="3.5" className="stroke-track" />
         <circle
           cx="18"
           cy="18"
@@ -109,49 +116,79 @@ export function ProgressRing({ done, total, label, size = 56 }: { done: number; 
           fill="none"
           strokeWidth="3.5"
           strokeLinecap="round"
-          stroke="var(--color-mint)"
+          stroke="var(--color-lime)"
           strokeDasharray={`${percent} 100`}
           className="almanac-ring-draw"
         />
       </svg>
-      <span className="absolute inset-0 grid place-items-center text-meta font-medium text-ink tabular-nums">
+      <span className="absolute inset-0 grid place-items-center text-[11px] font-semibold text-ink tabular-nums">
         {done}/{total}
       </span>
     </div>
   );
 }
 
-/** A labelled number with count-up micro-interaction, delta against prior period, and chart. */
+/** BoardUI-style pastel delta pill (+14.8% lime, -2.1% rose, 0% neutral). */
+export function DeltaBadge({ current, previous, label }: { current: number; previous?: number; label?: string }) {
+  if (label) {
+    return (
+      <span className="inline-flex items-center rounded-[7px] bg-lime-surface px-2 py-0.5 text-[11.5px] font-semibold text-lime-text tabular-nums">
+        {label}
+      </span>
+    );
+  }
+  if (previous === undefined) return null;
+  const diff = current - previous;
+  const pct =
+    previous > 0
+      ? `${diff > 0 ? "+" : ""}${((diff / previous) * 100).toFixed(1)}%`
+      : diff > 0
+        ? `+${diff}`
+        : "0.0%";
+  const tone =
+    diff > 0
+      ? "bg-lime-surface text-lime-text"
+      : diff < 0
+        ? "bg-rose-surface text-rose-text"
+        : "bg-track text-muted";
+  return (
+    <span className={cn("inline-flex items-center rounded-[7px] px-2 py-0.5 text-[11.5px] font-semibold tabular-nums", tone)}>
+      {pct}
+    </span>
+  );
+}
+
+/** A BoardUI-inspired KPI stat card: optional icon, label, large tabular number, pastel delta pill, and optional chart. */
 export function StatTile({
   label,
   value,
   previous,
   href,
+  icon,
   children,
 }: {
   label: string;
   value: number | string;
-  /** The same count for the period before; shown as +n / −n. */
+  /** The same count for the period before; shown as a BoardUI pastel percentage pill. */
   previous?: number;
   href: string;
+  icon?: ReactNode;
   children?: ReactNode;
 }) {
-  const delta = typeof value === "number" && previous !== undefined ? value - previous : null;
   return (
     <Link
       href={href}
-      className="flex min-w-0 flex-col justify-between gap-3 rounded-card border border-line-card bg-card p-4 text-ink motion-safe:transition-[transform,background-color,border-color,box-shadow] motion-safe:duration-200 hover:border-line-strong hover:bg-hover hover:text-ink motion-safe:hover:-translate-y-0.5"
+      className="flex min-w-0 flex-col justify-between gap-3 rounded-card border border-line-card bg-card p-4.5 text-ink motion-safe:transition-[transform,background-color,border-color,box-shadow] motion-safe:duration-200 hover:border-line-strong hover:bg-card-inner hover:text-ink hover:shadow-page"
     >
-      <span className="text-meta font-medium text-muted">{label}</span>
-      <span className="flex items-baseline gap-2">
-        <span className="text-[28px] leading-none font-medium tabular-nums">
+      <div className="flex flex-col gap-2">
+        {icon && <span className="text-ink/80">{icon}</span>}
+        <span className="text-[13px] font-medium text-muted">{label}</span>
+      </div>
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="text-[28px] leading-none font-semibold tracking-[-0.02em] tabular-nums">
           <AnimatedNumber value={value} />
         </span>
-        {delta !== null && delta !== 0 && (
-          <span className={cn("text-meta font-semibold tabular-nums", delta > 0 ? "text-mint-text" : "text-muted")}>
-            {delta > 0 ? `+${delta}` : `−${-delta}`} vs last week
-          </span>
-        )}
+        {typeof value === "number" && previous !== undefined && <DeltaBadge current={value} previous={previous} />}
       </span>
       {children}
     </Link>

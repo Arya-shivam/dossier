@@ -49,19 +49,21 @@ const plural = (count: number, one: string, many = `${one}s`) => `${count} ${cou
 function Panel({ title, facts, href, children }: { title: string; facts: string; href: string; children: ReactNode }) {
   const id = `panel-${title.toLowerCase()}`;
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col rounded-card border border-line-card bg-card p-5">
+    <section aria-labelledby={id} className="flex min-w-0 flex-col rounded-panel border border-line-card bg-card p-5">
       <div className="flex items-baseline justify-between gap-3 pb-3">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5">
           <h2 id={id} className="text-card text-ink">
             {title}
           </h2>
           <p className="text-meta text-muted tabular-nums">{facts}</p>
         </div>
-        <Link href={href} aria-label={`View all in ${title}`} className="shrink-0 text-meta font-medium text-muted hover:text-ink">
+        <Link href={href} aria-label={`View all in ${title}`} className="shrink-0 text-meta font-medium text-primary-text hover:underline">
           View all →
         </Link>
       </div>
-      {children}
+      <div className="flex flex-1 flex-col rounded-[12px] border border-line-card bg-card-inner px-4 py-1 shadow-raised">
+        {children}
+      </div>
     </section>
   );
 }
@@ -69,10 +71,10 @@ function Panel({ title, facts, href, children }: { title: string; facts: string;
 /** An empty panel says why in one sentence, with the way to fix it if there is one. */
 function Empty({ children, href, action }: { children: ReactNode; href?: string; action?: string }) {
   return (
-    <p className="border-t border-line pt-3 text-sm text-muted">
+    <p className="py-3 text-sm text-muted">
       {children}{" "}
       {href && (
-        <Link href={href} className="font-medium text-ink underline underline-offset-3">
+        <Link href={href} className="font-medium text-primary-text hover:underline">
           {action}
         </Link>
       )}
@@ -121,7 +123,7 @@ export function BriefingPanels({ data }: { data: MorningBriefingData }) {
           </Empty>
         ) : (
           areas.map((area) => (
-            <div key={area.name} className="border-t border-line py-3 last:pb-0">
+            <div key={area.name} className="border-t border-line py-3 first:border-t-0">
               <h3 className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-ink">
                 <Link href={area.href} className="hover:underline">
                   {area.name}
@@ -160,13 +162,13 @@ export function BriefingPanels({ data }: { data: MorningBriefingData }) {
         ) : (
           <ul>
             {email.usefulEmails.slice(0, 4).map((m) => (
-              <li key={m.id} className="-mx-2 border-t border-line">
+              <li key={m.id} className="-mx-2 border-t border-line first:border-t-0">
                 <Link
                   href={m.applicationId ? `/applications/${m.applicationId}?tab=conversation` : "/inbox"}
-                  className="block px-2 py-2.5 text-ink hover:bg-hover hover:text-ink"
+                  className="block rounded-[8px] px-2 py-2.5 text-ink hover:bg-hover hover:text-ink"
                 >
                   <span className="flex items-center gap-2 text-sm font-medium">
-                    <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-mint" />
+                    <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-lime" />
                     <span className="truncate">{m.from}</span>
                     {m.fromSpam && <span className="shrink-0 text-meta font-normal text-warning">Was in Spam</span>}
                   </span>
@@ -177,14 +179,14 @@ export function BriefingPanels({ data }: { data: MorningBriefingData }) {
           </ul>
         )}
         {(outreach.repliedCount > 0 || dailyJobs.length > 0) && (
-          <p className="mt-auto flex flex-wrap gap-x-4 border-t border-line pt-3 text-meta font-medium">
+          <p className="mt-auto flex flex-wrap gap-x-4 border-t border-line py-2.5 text-meta font-medium">
             {outreach.repliedCount > 0 && (
-              <Link href="/outreach" className="hover:underline">
+              <Link href="/outreach" className="text-primary-text hover:underline">
                 {plural(outreach.repliedCount, "cold email reply", "cold email replies")} →
               </Link>
             )}
             {dailyJobs.length > 0 && (
-              <Link href="/agent" className="hover:underline">
+              <Link href="/agent" className="text-primary-text hover:underline">
                 {plural(dailyJobs.length, "job pick")} today →
               </Link>
             )}
@@ -204,14 +206,14 @@ export function BriefingPanels({ data }: { data: MorningBriefingData }) {
         ) : (
           <ul>
             {learning.openGoals.slice(0, 4).map((g) => (
-              <li key={g.id} className="border-t border-line">
+              <li key={g.id} className="border-t border-line first:border-t-0">
                 <label className="flex cursor-pointer items-center gap-2.5 py-2.5 text-sm">
                   <input
                     type="checkbox"
                     checked={g.done}
                     disabled={mutating}
                     onChange={() => onToggleGoal(g.id, !g.done)}
-                    className="size-4 cursor-pointer accent-ink"
+                    className="size-4 cursor-pointer accent-primary"
                   />
                   <span className={cn("min-w-0 flex-1 truncate", g.done ? "text-muted line-through" : "text-ink")}>{g.title}</span>
                   {g.topic && <span className="shrink-0 text-meta text-muted">{g.topic}</span>}
@@ -222,20 +224,20 @@ export function BriefingPanels({ data }: { data: MorningBriefingData }) {
         )}
         <div className="mt-auto">
           {learning.suggestedNextStep && (
-            <p className="border-t border-line pt-3 text-sm text-muted">
+            <p className="border-t border-line py-2.5 text-sm text-muted">
               <span className="font-medium text-ink">Next: </span>
               {learning.suggestedNextStep}
             </p>
           )}
           {learning.vault.length > 0 && (
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-3">
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-line py-2.5">
               {learning.vault.slice(0, 6).map((site) => (
                 <a
                   key={site.id}
                   href={site.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 text-meta font-medium text-ink hover:underline"
+                  className="inline-flex items-center gap-0.5 text-meta font-medium text-ink hover:text-primary-text hover:underline"
                 >
                   {site.name} <ArrowUpRight size={11} aria-hidden="true" className="text-muted" />
                 </a>
@@ -255,7 +257,7 @@ export function BriefingPanels({ data }: { data: MorningBriefingData }) {
         ) : (
           <ul>
             {bookmarks.nudges.slice(0, 3).map((n) => (
-              <li key={n.id} className="border-t border-line py-2.5">
+              <li key={n.id} className="border-t border-line py-2.5 first:border-t-0">
                 <p className="line-clamp-2 text-sm text-ink">{n.message}</p>
                 <div className="mt-1 flex items-center gap-3 text-meta text-muted">
                   <span className="min-w-0 flex-1 truncate">

@@ -45,7 +45,7 @@ const syncStamp = (iso: string | null, timeZone?: string) =>
     ? `Last synced ${new Date(iso).toLocaleString("en-US", { timeZone, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
     : "Not synced yet";
 
-/** The dashboard (DSH-1 to DSH-6): what needs you first, then the daily hub, then how the job search stands. */
+/** The dashboard (DSH-1 to DSH-6): BoardUI-inspired Bento charts, 4-card KPI strip, Needs you today, Daily hub, and funnel. */
 export function Dashboard({
   figures,
   firstName,
@@ -57,8 +57,11 @@ export function Dashboard({
   timeZone,
   calendar,
   overview,
+  showcase,
 }: {
-  /** This week at a glance, above everything else. */
+  /** BoardUI 2x2 Bento hero charts & recent applications grid. */
+  showcase?: ReactNode;
+  /** This week at a glance — 4-card BoardUI KPI strip. */
   overview?: ReactNode;
   figures: DashboardFigures;
   firstName: string;
@@ -88,11 +91,7 @@ export function Dashboard({
 
   return (
     <PageHeader
-      title={
-        <span className="font-display font-normal">
-          <Greeting name={firstName} serverPeriod={period} />
-        </span>
-      }
+      title={<Greeting name={firstName} serverPeriod={period} />}
       description={summary}
       actions={
         <>
@@ -104,7 +103,11 @@ export function Dashboard({
       }
     >
       <div className={cn(PAGE_CONTAINER_CLASS, "flex flex-col gap-5 pb-12")}>
+        {/* BoardUI 2x2 Bento Grid (Recent applications, Lime capsule bar chart, Momentum spline, Purple heatmap) */}
+        {showcase}
+        {/* BoardUI 4-column KPI stat strip */}
         {overview}
+
         <div className={cn("grid grid-cols-1 items-start gap-5", Boolean(calendar) && "xl:grid-cols-[minmax(0,1fr)_340px]")}>
           <div className="flex min-w-0 flex-col gap-5">
             {empty && todos.length === 0 ? <Welcome /> : <NeedsYou items={figures.attention} todos={todos} quietDays={quietDays} />}
@@ -142,7 +145,7 @@ export function Dashboard({
 function Funnel({ figures }: { figures: DashboardFigures }) {
   const { funnel, sent, heardBackPercent, reachedInterview } = figures;
   return (
-    <section aria-labelledby="funnel-heading" className={`${card} col-span-full gap-6 p-7`}>
+    <section aria-labelledby="funnel-heading" className={`${card} col-span-full gap-6 p-6`}>
       <div className="flex flex-wrap items-baseline justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h2 id="funnel-heading" className="text-section text-ink">
@@ -150,22 +153,24 @@ function Funnel({ figures }: { figures: DashboardFigures }) {
           </h2>
           <p className="text-control text-muted">How far each application you&apos;ve sent has made it, and where the ones that stopped are now.</p>
         </div>
-        <dl className="flex gap-8">
+        <dl className="flex flex-wrap gap-3">
           <Figure value={String(sent)} label="sent" />
           <Figure value={heardBackPercent === null ? "None yet" : `${heardBackPercent}%`} label="heard back" />
           <Figure value={String(reachedInterview)} label="reached interview" />
         </dl>
       </div>
-      <FunnelChart funnel={funnel} />
+      <div className="rounded-[12px] border border-line-card bg-card-inner p-4 shadow-raised">
+        <FunnelChart funnel={funnel} />
+      </div>
     </section>
   );
 }
 
 function Figure({ value, label }: { value: string; label: string }) {
   return (
-    <div className="flex flex-col-reverse gap-1">
-      <dt className="text-label font-medium text-muted">{label}</dt>
-      <dd className="text-[28px] leading-none font-medium text-ink tabular-nums">{value}</dd>
+    <div className="flex flex-col-reverse gap-0.5 rounded-[11px] border border-line-card bg-card-inner px-3.5 py-2 shadow-raised">
+      <dt className="text-[11.5px] font-medium text-muted">{label}</dt>
+      <dd className="text-[22px] leading-tight font-semibold text-ink tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -174,29 +179,35 @@ function Figure({ value, label }: { value: string; label: string }) {
 function WhereThingsStand({ byStatus }: { byStatus: Record<ApplicationStatus, number> }) {
   const present = STATUSES.filter(({ value }) => byStatus[value] > 0);
   return (
-    <section aria-labelledby="standing-heading" className={`${card} col-span-full gap-[18px] px-7 py-[26px]`}>
+    <section aria-labelledby="standing-heading" className={`${card} col-span-full gap-4 p-6`}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="standing-heading" className="text-card text-ink">
+        <h2 id="standing-heading" className="text-section text-ink">
           Where things stand
         </h2>
-        <Link href="/applications?view=board" className="text-meta font-medium text-muted underline underline-offset-3 hover:text-ink">
+        <Link href="/applications?view=board" className="text-meta font-medium text-primary-text hover:underline">
           Open board
         </Link>
       </div>
       {/* The legend below says the same in words. */}
-      <div aria-hidden="true" className="flex h-3 overflow-hidden rounded-[6px] bg-hover">
+      <div aria-hidden="true" className="flex h-3 overflow-hidden rounded-full bg-track">
         <div className="almanac-bar-expand flex h-full w-full gap-0.5">
           {present.map(({ value, color }) => (
             <span key={value} style={{ flex: byStatus[value], backgroundColor: color }} />
           ))}
         </div>
       </div>
-      <ul className="grid grid-cols-2 gap-x-5 gap-y-1">
+      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {STATUSES.map(({ value, label }) => (
-          <li key={value} className={`flex items-center gap-[9px] py-1.5 text-sm ${byStatus[value] > 0 ? "font-medium text-ink" : "text-muted"}`}>
+          <li
+            key={value}
+            className={cn(
+              "flex items-center gap-2 rounded-[11px] border border-line-card bg-card-inner px-3 py-2.5 text-sm shadow-raised",
+              byStatus[value] > 0 ? "font-medium text-ink" : "text-muted",
+            )}
+          >
             <StatusDot status={value} />
-            <span className="flex-1">{label}</span>
-            <span className="tabular-nums">{byStatus[value]}</span>
+            <span className="flex-1 truncate">{label}</span>
+            <span className="font-semibold tabular-nums">{byStatus[value]}</span>
           </li>
         ))}
       </ul>
@@ -207,7 +218,7 @@ function WhereThingsStand({ byStatus }: { byStatus: Record<ApplicationStatus, nu
 /** "Needs you today" (DSH-5 and the daily hub): offers, drafts, quiet applications, interviews and whatever else is waiting. */
 function NeedsYou({ items, todos, quietDays }: { items: DashboardFigures["attention"]; todos: Todo[]; quietDays: number }) {
   const rows = [
-    ...todos.map((todo) => ({ ...todo, soon: false, dot: <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-mint" /> })),
+    ...todos.map((todo) => ({ ...todo, soon: false, dot: <span aria-hidden="true" className="mt-1.5 size-2 shrink-0 rounded-full bg-lime" /> })),
     ...items.map((item) => ({
       key: item.id,
       title: [item.company, item.role].filter(Boolean).join(", "),
@@ -221,35 +232,52 @@ function NeedsYou({ items, todos, quietDays }: { items: DashboardFigures["attent
   // Interviews today or tomorrow go first, whatever they came from.
   rows.sort((a, b) => Number(b.soon) - Number(a.soon));
   return (
-    <section aria-labelledby="attention-heading" className={`${card} min-w-0 px-5 pt-5 pb-2`}>
+    <section aria-labelledby="attention-heading" className={`${card} min-w-0 p-5`}>
       <div className="flex items-baseline justify-between gap-3 pb-3">
         <h2 id="attention-heading" className="text-section text-ink">
           Needs you today
         </h2>
-        {rows.length > 0 && <span className="text-meta text-muted">{plural(rows.length, "thing", "things")}</span>}
+        {rows.length > 0 && (
+          <span className="rounded-[7px] bg-card-inner px-2 py-0.5 text-meta font-medium text-muted shadow-raised">
+            {plural(rows.length, "thing", "things")}
+          </span>
+        )}
       </div>
       {rows.length === 0 ? (
-        <p className="border-t border-line py-5 text-sm text-muted">All caught up.</p>
+        <p className="rounded-[12px] border border-line-card bg-card-inner px-4 py-4 text-sm text-muted shadow-raised">
+          All caught up.
+        </p>
       ) : (
-        <ul>
+        <ul className="flex flex-col gap-2">
           {rows.map((row) => (
-            <li key={row.key} className="-mx-2 border-t border-line">
-              <Link href={row.href} className="flex items-start gap-3 px-2 py-3 text-ink hover:bg-hover hover:text-ink">
+            <li key={row.key}>
+              <Link
+                href={row.href}
+                className="flex items-start gap-3 rounded-[12px] border border-line-card bg-card-inner px-3.5 py-3 text-ink shadow-raised motion-safe:transition-[border-color,box-shadow] hover:border-line-strong hover:text-ink hover:shadow-page"
+              >
                 {row.dot}
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-field font-medium">
+                  <span className="text-field font-semibold">
                     {row.title}
-                    {row.soon && <span className="ml-2 rounded-full bg-warning-surface px-2 py-[3px] align-[1px] text-xs font-normal text-warning">Soon</span>}
+                    {row.soon && (
+                      <span className="ml-2 rounded-[6px] bg-amber-surface px-2 py-0.5 align-[1px] text-[11px] font-semibold text-amber-text">
+                        Soon
+                      </span>
+                    )}
                   </span>
-                  <span className="text-sm text-muted">{row.reason}</span>
+                  <span className="text-[13px] text-muted">{row.reason}</span>
                 </span>
-                <span className="flex-none self-center rounded-full border max-sm:hidden border-line-control px-3 py-1 text-meta font-medium text-ink">{row.action} →</span>
+                <span className="flex-none self-center rounded-[8px] border border-line-control bg-card px-2.5 py-1 text-meta font-medium text-ink max-sm:hidden">
+                  {row.action} →
+                </span>
               </Link>
             </li>
           ))}
         </ul>
       )}
-      <QuietDays days={quietDays} />
+      <div className="pt-2">
+        <QuietDays days={quietDays} />
+      </div>
     </section>
   );
 }
@@ -263,7 +291,7 @@ function Welcome() {
         Start with your profile: your roles, skills and education are what every tailored resume and cover letter is built from.
         Then paste a job posting, and your funnel and next steps will show up here.
       </p>
-      <div className="flex flex-wrap items-center gap-4 pt-1">
+      <div className="flex flex-wrap items-center gap-3 pt-1">
         <Link href="/profile" className={buttonClassName("secondary")}>
           Fill in your profile
         </Link>
@@ -276,5 +304,5 @@ function Welcome() {
 }
 
 function Panel({ children }: { children: ReactNode }) {
-  return <div className={`${card} max-w-[640px] items-start gap-3 p-7`}>{children}</div>;
+  return <div className={`${card} max-w-[640px] items-start gap-3 p-6`}>{children}</div>;
 }

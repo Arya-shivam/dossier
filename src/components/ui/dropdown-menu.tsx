@@ -36,7 +36,7 @@ export function DropdownMenuContent({
         sideOffset={sideOffset}
         align={align}
         className={cn(
-          "almanac-popover z-30 flex min-w-[230px] flex-col rounded-card border border-line-popover bg-card p-1.5 shadow-menu",
+          "z-30 flex min-w-[230px] flex-col rounded-[12px] border border-line-popover bg-surface p-1.5 shadow-menu",
           className,
         )}
         {...props}

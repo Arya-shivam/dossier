@@ -1,154 +1,167 @@
 @import "tailwindcss";
 
 /*
- * Design tokens, after anytype.design.md: neutral white and ink, one mint accent.
- * Each token below becomes a Tailwind utility, e.g. --color-muted → text-muted,
- * --radius-card → rounded-card, --text-title → text-title.
+ * BoardUI-inspired design system for Almanac:
+ * Crisp pure-white workspace canvas, floating soft-gray sidebar, soft-gray Bento cards
+ * with pure-white nested cards, vibrant royal-blue primary/active accents, lime-green
+ * chart bars & positive delta pills, pastel status badges, and a violet activity ramp.
  */
 @theme {
   /*
-   * Colours come in pairs, light-dark(light, dark), and follow the
-   * color-scheme set in the base layer below: the system's, unless the
-   * sidebar's switch chose one (data-theme on <html>). Every text colour
-   * meets WCAG AA (4.5:1) on every surface in both schemes.
+   * Colours come in pairs, light-dark(light, dark), following the color-scheme
+   * set in the base layer below (system default or sidebar switch via data-theme).
    */
 
-  /* Surfaces: a beige shell, like the sidebar, around the screen's panel. */
-  --color-paper: light-dark(#ffffff, #0f0f0f); /* shell around the panel, side columns, disabled fields */
-  --color-sidebar: light-dark(#ffffff, #0f0f0f);
-  --color-surface: light-dark(#ffffff, #121212); /* the panel each screen sits in */
-  --color-card: light-dark(#ffffff, #161616);
-  --color-canvas: light-dark(#f2f2f2, #0a0a0a); /* behind document previews */
-  --color-input: light-dark(#ffffff, #161616); /* inputs */
+  /* Surfaces */
+  --color-paper: light-dark(#f6f7f9, #0e1014); /* outer shell / subtle surface */
+  --color-sidebar: light-dark(#f7f8fa, #13151a); /* floating sidebar panel */
+  --color-surface: light-dark(#ffffff, #0d0f13); /* primary workspace canvas & nested white cards */
+  --color-card: light-dark(#f6f7f9, #15181e); /* Bento cards & KPI stat containers */
+  --color-card-inner: light-dark(#ffffff, #1b1f27); /* crisp white nested inner cards */
+  --color-canvas: light-dark(#f3f4f6, #0a0c0f); /* behind document previews & login */
+  --color-input: light-dark(#ffffff, #181b22); /* crisp white inputs & secondary pills */
 
   /* Text */
-  --color-ink: light-dark(#000000, #f2f2f2);
-  --color-document: light-dark(#1a1a1a, #e4e4e4); /* posting text, set like a document */
-  /* Secondary text: hints, labels, metadata. It passes on every surface
-     and on the hover tints, but not on a selected item over the shell
-     (4.3:1 in the light scheme): use ink there. */
-  --color-muted: light-dark(#5b5b5b, #a8a8a8);
-  /* Disabled and decorative only: never for text people need to read. */
-  --color-faint: light-dark(#9a9a9a, #6b6b6b);
+  --color-ink: light-dark(#111318, #f3f4f6);
+  --color-document: light-dark(#1f232b, #e5e7eb); /* posting text, set like a document */
+  --color-muted: light-dark(#646b78, #9aa1ae); /* secondary labels, metadata, captions */
+  --color-faint: light-dark(#9ca3af, #646b78); /* disabled & decorative */
 
-  /* Primary actions: near-black, and near-white in the dark scheme, with
-     on-primary text at 4.5:1 or more. primary-text is for text and icons
-     marking a choice, e.g. a selected chip's label. */
-  --color-primary: light-dark(#000000, #f2f2f2);
-  --color-primary-hover: light-dark(#3c3c3c, #ffffff);
-  --color-on-primary: light-dark(#ffffff, #000000);
-  --color-primary-text: light-dark(#000000, #f2f2f2);
-  /* Focus rings: 3:1 against every surface. */
-  --color-focus: light-dark(#000000, #f2f2f2);
+  /* Primary actions & active navigation: vibrant BoardUI royal blue */
+  --color-primary: light-dark(#1d63ff, #3b82f6);
+  --color-primary-hover: light-dark(#1452e0, #2563eb);
+  --color-on-primary: #ffffff;
+  --color-primary-text: light-dark(#1d63ff, #60a5fa);
+  --color-focus: light-dark(#1d63ff, #60a5fa);
+  --color-nav-active: light-dark(#1d63ff, #2563eb);
 
-  /* Toasts and tooltips: a dark chip, a little raised in the dark scheme. */
-  --color-inverse: light-dark(#1f1f1f, #3c3c3c);
-  --color-on-inverse: light-dark(#ffffff, #f2f2f2);
+  /* Toasts and tooltips */
+  --color-inverse: light-dark(#15181e, #2a2f3a);
+  --color-on-inverse: #ffffff;
 
-  /* Lines */
-  --color-line: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.08)); /* dividers */
-  --color-line-card: light-dark(rgb(0 0 0 / 0.1), rgb(255 255 255 / 0.11));
-  --color-line-field: light-dark(rgb(29 28 26 / 0.14), rgb(240 237 231 / 0.14)); /* chips and other controls named by their text */
-  /* Text fields, whose border is what shows they're fields: 3:1 on every surface (E11-3, WCAG 1.4.11). */
-  --color-line-input: light-dark(rgb(29 28 26 / 0.5), rgb(240 237 231 / 0.42));
-  --color-line-control: light-dark(rgb(29 28 26 / 0.16), rgb(240 237 231 / 0.14)); /* secondary buttons */
-  --color-line-popover: light-dark(rgb(29 28 26 / 0.12), rgb(240 237 231 / 0.12)); /* menus */
-  --color-line-strong: light-dark(rgb(29 28 26 / 0.2), rgb(240 237 231 / 0.24)); /* upcoming steps */
+  /* Lines & borders */
+  --color-line: light-dark(#eceef2, #232730); /* dividers */
+  --color-line-card: light-dark(#e9ecf0, #242933); /* card borders */
+  --color-line-field: light-dark(#e2e6ec, #2c313d); /* chips and subtle controls */
+  --color-line-input: light-dark(#d4d9e2, #383e4c); /* text fields */
+  --color-line-control: light-dark(#e3e6ec, #2d3340); /* secondary buttons */
+  --color-line-popover: light-dark(#e3e6ec, #2f3542); /* menus & dialogs */
+  --color-line-strong: light-dark(#cdd3dd, #434a59); /* hovered / emphasized borders */
 
-  /* Tints for hover, selection and tracks */
-  --color-hover: light-dark(rgb(0 0 0 / 0.04), rgb(255 255 255 / 0.07));
-  --color-selected: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.1));
-  --color-track: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.08));
-  --color-toggle-off: light-dark(rgb(29 28 26 / 0.5), rgb(240 237 231 / 0.42)); /* 3:1, like text fields */
+  /* Interactive tints & tracks */
+  --color-hover: light-dark(#eef0f4, #1e222b);
+  --color-selected: light-dark(#e8eefc, #1d2a44);
+  --color-track: light-dark(#e9ecef, #232732);
+  --color-toggle-off: light-dark(#9ca3af, #525967);
 
-  /* Feedback. error and danger are for text; danger-fill is behind white text. */
-  --color-danger: light-dark(#9a4a3a, #f87171); /* remove / destructive text */
-  --color-error: light-dark(#9a3a2c, #f87171);
-  --color-error-strong: light-dark(#7a2e22, #fca5a5);
-  --color-danger-fill: light-dark(#9a3a2c, #c4320a);
-  --color-danger-fill-hover: light-dark(#7a2e22, #9a3a2c);
-  --color-danger-surface: light-dark(oklch(0.98 0.01 30), rgb(239 68 68 / 0.14));
-  --color-danger-line: light-dark(oklch(0.8 0.06 30), rgb(239 68 68 / 0.35));
-  --color-danger-control: light-dark(oklch(0.7 0.1 30), rgb(239 68 68 / 0.55)); /* outlined danger button */
-  --color-danger-disabled: light-dark(oklch(0.8 0.05 30), #5c2a2a);
-  --color-warning: light-dark(#6b4f1a, #fbbf24);
-  --color-warning-surface: light-dark(oklch(0.94 0.04 85), rgb(245 158 11 / 0.14));
-  --color-warning-line: light-dark(oklch(0.85 0.06 85), rgb(245 158 11 / 0.4));
-  --color-success: light-dark(#2f6b4a, #4ade80);
-  --color-flash: light-dark(oklch(0.95 0.05 90), rgb(240 200 90 / 0.16)); /* briefly marks content that changed */
+  /* BoardUI Signature Chart & Pill Accents */
+  --color-lime: light-dark(#84e10a, #8ce615);
+  --color-lime-deep: light-dark(#6cc700, #a3e635);
+  --color-lime-surface: light-dark(#d4f76a, rgb(132 225 10 / 0.22));
+  --color-lime-text: light-dark(#2d4a00, #d9f99d);
 
-  /* Domain & freshness accents (neutral-first palette, high contrast, never neon/violet) */
-  --color-office: light-dark(#3c3c3c, #d4d4d4);
-  --color-office-surface: light-dark(rgb(0 0 0 / 0.05), rgb(255 255 255 / 0.1));
-  --color-office-line: light-dark(rgb(0 0 0 / 0.14), rgb(255 255 255 / 0.2));
-  --color-personal: light-dark(#0f7a5f, #3cd9b3);
-  --color-personal-surface: light-dark(rgb(60 217 179 / 0.12), rgb(60 217 179 / 0.14));
-  --color-personal-line: light-dark(rgb(60 217 179 / 0.45), rgb(60 217 179 / 0.35));
-  --color-fresh: light-dark(#0f7a5f, #3cd9b3);
-  --color-fresh-surface: light-dark(rgb(60 217 179 / 0.12), rgb(60 217 179 / 0.14));
-  --color-fresh-line: light-dark(rgb(60 217 179 / 0.45), rgb(60 217 179 / 0.35));
+  --color-rose-surface: light-dark(#fcd5dc, rgb(244 63 94 / 0.2));
+  --color-rose-text: light-dark(#9f1239, #fda4af);
 
-  /* Anytype mint (anytype.design.md): only for what's live or new. `mint` is for dots, `mint-text` reads as text. */
-  --color-mint: #3cd9b3;
-  --color-mint-text: light-dark(#0f7a5f, #3cd9b3);
-  --color-nav-active: #3c3c3c;
+  --color-amber-surface: light-dark(#fef08a, rgb(245 158 11 / 0.22));
+  --color-amber-text: light-dark(#713f12, #fde047);
 
-  /* Application statuses (dots and bars; the label next to them is ink) */
-  --color-status-draft: light-dark(#c4c4c4, #5c5c5c);
-  --color-status-sent: light-dark(#8f8f8f, #8a8a8a);
-  --color-status-screening: light-dark(#4a4a4a, #c4c4c4);
-  --color-status-interview: #3cd9b3;
-  --color-status-offer: #1fae8a;
-  --color-status-accepted: #0f7a5f;
-  --color-status-rejected: #c0563f;
-  --color-status-declined: light-dark(#777777, #909090);
+  --color-cyan-surface: light-dark(#a5f3fc, rgb(6 182 212 / 0.22));
+  --color-cyan-text: light-dark(#0e4f6b, #67e8f9);
 
-  /* Radii: crisp, minimal, flat */
-  --radius-control: 6px; /* buttons, inputs, nav items */
-  --radius-toast: 10px;
-  --radius-card: 0px;
-  --radius-panel: 0px; /* large cards and panels */
-  --radius-dialog: 12px;
+  /* BoardUI Purple Activity Heatmap Ramp */
+  --color-heat-0: light-dark(#e9ecef, #222630);
+  --color-heat-1: light-dark(#e0d4ff, #362966);
+  --color-heat-2: light-dark(#bfa6ff, #5539a8);
+  --color-heat-3: light-dark(#8b5cf6, #7c3aed);
+  --color-heat-4: light-dark(#6d28d9, #a78bfa);
 
-  /* Shadows: minimal at rest, reserved for floating surfaces (menus, dialogs, toasts). */
-  --shadow-page: 0 1px 2px rgb(0 0 0 / 0.04);
-  --shadow-dialog: 0 8px 28px light-dark(rgb(29 28 26 / 0.14), rgb(0 0 0 / 0.5));
-  --shadow-raised: 0 1px 1px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.35));
-  --shadow-control: none;
-  --shadow-cta: none;
+  /* Feedback */
+  --color-danger: light-dark(#be123c, #fb7185);
+  --color-error: light-dark(#b91c1c, #f87171);
+  --color-error-strong: light-dark(#991b1b, #fca5a5);
+  --color-danger-fill: light-dark(#dc2626, #dc2626);
+  --color-danger-fill-hover: light-dark(#b91c1c, #b91c1c);
+  --color-danger-surface: light-dark(#fef2f2, rgb(239 68 68 / 0.14));
+  --color-danger-line: light-dark(#fecaca, rgb(239 68 68 / 0.35));
+  --color-danger-control: light-dark(#fca5a5, rgb(239 68 68 / 0.5));
+  --color-danger-disabled: light-dark(#fca5a5, #5c2a2a);
+  --color-warning: light-dark(#854d0e, #fbbf24);
+  --color-warning-surface: light-dark(#fef9c3, rgb(245 158 11 / 0.16));
+  --color-warning-line: light-dark(#fde047, rgb(245 158 11 / 0.4));
+  --color-success: light-dark(#15803d, #4ade80);
+  --color-flash: light-dark(#eff6ff, rgb(59 130 246 / 0.18));
+
+  /* Domain & freshness accents */
+  --color-office: light-dark(#374151, #d1d5db);
+  --color-office-surface: light-dark(#eef0f4, rgb(255 255 255 / 0.08));
+  --color-office-line: light-dark(#d8dde6, rgb(255 255 255 / 0.16));
+  --color-personal: light-dark(#1d63ff, #60a5fa);
+  --color-personal-surface: light-dark(#e8f0ff, rgb(59 130 246 / 0.16));
+  --color-personal-line: light-dark(#bfdbfe, rgb(59 130 246 / 0.36));
+  --color-fresh: light-dark(#2d4a00, #bef264);
+  --color-fresh-surface: light-dark(#d4f76a, rgb(132 225 10 / 0.2));
+  --color-fresh-line: light-dark(#a3e635, rgb(132 225 10 / 0.4));
+
+  /* Live / new accent dot */
+  --color-mint: #84e10a;
+  --color-mint-text: light-dark(#3b6b00, #bef264);
+
+  /* Application statuses */
+  --color-status-draft: light-dark(#b6bdc9, #5a6270);
+  --color-status-sent: light-dark(#1d63ff, #60a5fa);
+  --color-status-screening: light-dark(#eab308, #facc15);
+  --color-status-interview: light-dark(#06b6d4, #22d3ee);
+  --color-status-offer: light-dark(#84e10a, #a3e635);
+  --color-status-accepted: light-dark(#16a34a, #4ade80);
+  --color-status-rejected: light-dark(#f43f5e, #fb7185);
+  --color-status-declined: light-dark(#8b93a1, #788192);
+
+  /* Radii: crisp BoardUI rounded geometry */
+  --radius-control: 10px; /* buttons, inputs, nav items */
+  --radius-toast: 12px;
+  --radius-card: 16px; /* Bento cards & KPI tiles */
+  --radius-panel: 18px; /* large panels, floating sidebar, tables */
+  --radius-dialog: 16px;
+
+  /* Shadows: subtle clean SaaS elevation */
+  --shadow-page: 0 1px 3px light-dark(rgb(15 23 42 / 0.05), rgb(0 0 0 / 0.35));
+  --shadow-sidebar: 0 2px 10px light-dark(rgb(15 23 42 / 0.04), rgb(0 0 0 / 0.35));
+  --shadow-dialog: 0 16px 40px light-dark(rgb(15 23 42 / 0.14), rgb(0 0 0 / 0.55));
+  --shadow-raised: 0 1px 2px light-dark(rgb(15 23 42 / 0.05), rgb(0 0 0 / 0.3));
+  --shadow-control: 0 1px 2px light-dark(rgb(15 23 42 / 0.04), rgb(0 0 0 / 0.25));
+  --shadow-cta: 0 1px 2px light-dark(rgb(29 99 255 / 0.22), rgb(0 0 0 / 0.35));
   --shadow-knob: 0 1px 2px rgb(0 0 0 / 0.18);
-  --shadow-menu: 0 8px 28px light-dark(rgb(29 28 26 / 0.12), rgb(0 0 0 / 0.5));
-  --shadow-toolbar: 0 4px 12px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.45));
-  --shadow-toast: 0 8px 28px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.5));
+  --shadow-menu: 0 10px 28px light-dark(rgb(15 23 42 / 0.12), rgb(0 0 0 / 0.52));
+  --shadow-toolbar: 0 4px 14px light-dark(rgb(15 23 42 / 0.1), rgb(0 0 0 / 0.42));
+  --shadow-toast: 0 10px 28px light-dark(rgb(15 23 42 / 0.14), rgb(0 0 0 / 0.52));
 
-  /* Type scale: clear visual separation between display title, section headers,
-     card titles, primary reading text, and quiet metadata. */
-  --text-label: 12px; /* field labels, eyebrow captions */
+  /* Type scale */
+  --text-label: 12px;
   --text-label--line-height: 1.4;
-  --text-meta: 12px; /* secondary lines, timestamps, counts */
+  --text-meta: 12px;
   --text-meta--line-height: 1.45;
-  --text-control: 13px; /* chips, compact rows */
+  --text-control: 13px;
   --text-control--line-height: 1.4;
-  --text-field: 14px; /* input text, primary list titles */
+  --text-field: 14px;
   --text-field--line-height: 1.4;
-  --text-lead: 14px; /* page introductions */
-  --text-lead--line-height: 1.55;
-  --text-card: 16px; /* card headings */
+  --text-lead: 14px;
+  --text-lead--line-height: 1.5;
+  --text-card: 15px;
   --text-card--line-height: 1.3;
-  --text-card--letter-spacing: -0.01em;
+  --text-card--letter-spacing: -0.015em;
   --text-card--font-weight: 600;
-  --text-section: 18px; /* section titles */
+  --text-section: 17px;
   --text-section--line-height: 1.25;
-  --text-section--letter-spacing: -0.015em;
+  --text-section--letter-spacing: -0.02em;
   --text-section--font-weight: 600;
-  --text-title: 26px; /* page titles */
-  --text-title--line-height: 1.12;
-  --text-title--letter-spacing: -0.02em;
-  --text-title--font-weight: 500;
+  --text-title: 24px;
+  --text-title--line-height: 1.15;
+  --text-title--letter-spacing: -0.025em;
+  --text-title--font-weight: 600;
 
-  /* Motion. Use with motion-safe: so reduced-motion users don't get it. */
+  /* Motion */
   --animate-toast-in: toast-in 160ms ease-out;
-  /* Immediate gentle fade-in so route transitions show crisp skeletons without lag. */
   --animate-skeleton-in: skeleton-in 140ms ease-out both;
 
   @keyframes toast-in {
@@ -165,32 +178,25 @@
   }
 }
 
-/* Thin scrollbars in the app's colours, for areas that scroll on their own
-   inside the page, such as the board's lanes. Browsers without
-   scrollbar-color (Safari) keep their own, which are thin already. */
 @utility scrollbar-subtle {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-ink) 20%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--color-ink) 16%, transparent) transparent;
 
   &:hover {
-    scrollbar-color: color-mix(in srgb, var(--color-ink) 36%, transparent) transparent;
+    scrollbar-color: color-mix(in srgb, var(--color-ink) 30%, transparent) transparent;
   }
 }
 
-/* Fonts come from next/font (src/fonts), which sets the --typeface-* variables at runtime. */
 @theme inline {
   --font-sans: var(--typeface-inter);
-  /* Titles that say font-serif are set in Inter; the one editorial line per screen uses font-display. */
   --font-serif: var(--typeface-inter);
-  --font-display: var(--typeface-playfair);
+  --font-display: var(--typeface-inter);
   --font-mono: var(--typeface-plex-mono);
   --font-plex-sans: var(--typeface-plex-sans);
   --font-garamond: var(--typeface-eb-garamond);
 }
 
 @layer base {
-  /* The system's scheme, unless the sidebar's switch chose one. This also
-     sets native controls (date pickers, selects, scrollbars) to match. */
   :root {
     color-scheme: light dark;
   }
@@ -201,8 +207,6 @@
     color-scheme: dark;
   }
 
-  /* Jumps to an anchor or a focused field stop below the page bar (97px, 119px on an application, with the 8px above it), not under it.
-     Reserve a stable scrollbar gutter so switching between short and tall tabs/routes never shifts the layout horizontally. */
   html {
     scroll-padding-top: 128px;
     scrollbar-gutter: stable;
@@ -216,7 +220,7 @@
   }
 
   body {
-    background: var(--color-paper);
+    background: var(--color-surface);
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: 14px;
@@ -234,9 +238,6 @@
     opacity: 1;
   }
 
-  /* A visible keyboard focus ring on every control (WCAG 2.2 AA), in ink
-     (light in the dark scheme); the 2px gap keeps it apart from buttons in
-     the same colour. */
   :focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
@@ -248,29 +249,14 @@
   }
 }
 
-/* The height of the screen's panel, page bar included (the window less the
-   panel's bottom border and the shell's 8px margin under it), for screens
-   that keep to the window. */
 @utility h-panel {
-  height: calc(100dvh - 9px);
-}
-
-/* ==========================================================================
-   Almanac Meadow Wallpaper + Transparent Liquid Glass UI (`data-surface="glass"`)
-   Zero white veil over the painting: the main workspace canvas is transparent
-   so individual glass panes (sidebar, header, cards, menus) float directly
-   over the vivid meadow wallpaper with crisp refraction and specular rims.
-   Scoped strictly to `@media screen` so `/print/*` PDFs stay pure white paper.
-   ========================================================================== */
-
-.almanac-wallpaper {
-  display: none;
+  height: calc(100dvh - 16px);
 }
 
 @media screen {
-  /* Lock the app shell to the viewport on screen so the sidebar and PageBar stay
-     pinned while page content scrolls exclusively inside `.almanac-scroll-body`
-     below the bar — cards can never slide behind the navbar or Good Morning bar. */
+  /* Lock the app shell to the viewport so the floating sidebar and top header stay
+     pinned while page content scrolls smoothly inside `.almanac-scroll-body` with
+     zero layout shift across tab changes. */
   html:has(.almanac-shell) {
     overflow: hidden;
     scrollbar-gutter: auto;
@@ -281,8 +267,13 @@
     overflow: hidden;
   }
 
+  .almanac-sidebar-wrap {
+    height: 100%;
+  }
+
   .almanac-sidebar {
     height: 100%;
+    box-shadow: var(--shadow-sidebar);
   }
 
   .almanac-main-wrap,
@@ -295,248 +286,7 @@
     scrollbar-gutter: stable;
   }
 
-  :root[data-surface="glass"] {
-    /* Bright, crisp frosted glass surfaces — vivid meadow shines through with real optical blur */
-    --color-paper: light-dark(rgb(255 255 255 / 0.36), rgb(10 16 13 / 0.44));
-    --color-sidebar: light-dark(rgb(255 255 255 / 0.48), rgb(12 18 15 / 0.56));
-    --color-surface: light-dark(rgb(255 255 255 / 0.44), rgb(12 18 15 / 0.52));
-    --color-card: light-dark(rgb(255 255 255 / 0.48), rgb(12 18 15 / 0.54));
-    --color-canvas: light-dark(rgb(255 255 255 / 0.32), rgb(8 14 11 / 0.46));
-    --color-input: light-dark(rgb(255 255 255 / 0.66), rgb(14 22 18 / 0.64));
-
-    /* Deep, high-contrast botanical ink so every label and delta reads sharply over bright glass */
-    --color-ink: light-dark(#07120c, #f5f9f7);
-    --color-document: light-dark(#0d1a13, #e8f0ec);
-    --color-muted: light-dark(#1e3328, #c8d6ce);
-    --color-faint: light-dark(#3b5245, #8fa397);
-    --color-mint-text: light-dark(#046c4e, #3cd9b3);
-
-    --color-primary: light-dark(#0c1812, #f1f7f4);
-    --color-primary-hover: light-dark(#1e3127, #ffffff);
-    --color-on-primary: light-dark(#ffffff, #0b1410);
-    --color-primary-text: light-dark(#07120c, #f5f9f7);
-    --color-nav-active: light-dark(rgb(12 24 18 / 0.84), rgb(255 255 255 / 0.22));
-
-    /* Luminous frosted-glass rims and crisp internal hairlines */
-    --color-line: light-dark(rgb(10 28 18 / 0.14), rgb(255 255 255 / 0.14));
-    --color-line-card: light-dark(rgb(255 255 255 / 0.74), rgb(255 255 255 / 0.22));
-    --color-line-popover: light-dark(rgb(255 255 255 / 0.82), rgb(255 255 255 / 0.28));
-    --color-line-field: light-dark(rgb(10 28 18 / 0.20), rgb(255 255 255 / 0.22));
-    --color-line-input: light-dark(rgb(10 28 18 / 0.30), rgb(255 255 255 / 0.32));
-    --color-line-control: light-dark(rgb(10 28 18 / 0.20), rgb(255 255 255 / 0.22));
-    --color-line-strong: light-dark(rgb(255 255 255 / 0.90), rgb(255 255 255 / 0.42));
-
-    /* Bright glass interactive tints */
-    --color-hover: light-dark(rgb(255 255 255 / 0.60), rgb(255 255 255 / 0.14));
-    --color-selected: light-dark(rgb(255 255 255 / 0.68), rgb(255 255 255 / 0.22));
-    --color-track: light-dark(rgb(10 28 18 / 0.12), rgb(255 255 255 / 0.14));
-
-    /* Tactile glass curvature */
-    --radius-control: 10px;
-    --radius-card: 16px;
-    --radius-panel: 20px;
-    --radius-dialog: 20px;
-
-    /* Luminous specular highlight + layered ambient depth + subtle outer hairline */
-    --glass-sheen: linear-gradient(
-      135deg,
-      light-dark(rgb(255 255 255 / 0.44), rgb(255 255 255 / 0.12)) 0%,
-      light-dark(rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.02)) 48%,
-      light-dark(rgb(255 255 255 / 0.26), rgb(255 255 255 / 0.07)) 100%
-    );
-    --glass-blur-card: blur(26px) saturate(185%) brightness(1.06);
-    --glass-blur-chrome: blur(28px) saturate(190%) brightness(1.06);
-    --glass-blur-popover: blur(34px) saturate(195%) brightness(1.04);
-    --shadow-glass-panel:
-      0 12px 32px light-dark(rgb(10 28 18 / 0.14), rgb(0 0 0 / 0.44)),
-      0 0 0 0.5px light-dark(rgb(10 28 18 / 0.08), rgb(255 255 255 / 0.08)),
-      inset 0 1px 1px light-dark(rgb(255 255 255 / 0.88), rgb(255 255 255 / 0.24)),
-      inset 0 -1px 0 light-dark(rgb(255 255 255 / 0.28), rgb(255 255 255 / 0.06));
-    --shadow-glass-card:
-      0 8px 26px light-dark(rgb(10 28 18 / 0.11), rgb(0 0 0 / 0.34)),
-      0 0 0 0.5px light-dark(rgb(10 28 18 / 0.07), rgb(255 255 255 / 0.07)),
-      inset 0 1px 1px light-dark(rgb(255 255 255 / 0.84), rgb(255 255 255 / 0.20)),
-      inset 0 -1px 0 light-dark(rgb(255 255 255 / 0.24), rgb(255 255 255 / 0.06));
-    --shadow-raised:
-      0 4px 12px light-dark(rgb(10 28 18 / 0.10), rgb(0 0 0 / 0.36)),
-      inset 0 1px 0 light-dark(rgb(255 255 255 / 0.82), rgb(255 255 255 / 0.18));
-    --shadow-menu:
-      0 18px 44px light-dark(rgb(10 28 18 / 0.20), rgb(0 0 0 / 0.56)),
-      0 0 0 0.5px light-dark(rgb(10 28 18 / 0.08), rgb(255 255 255 / 0.10)),
-      inset 0 1px 1px light-dark(rgb(255 255 255 / 0.88), rgb(255 255 255 / 0.24));
-  }
-
-  /* Pure, untouched meadow painting — zero white overlay in light mode */
-  :root[data-surface="glass"] .almanac-wallpaper {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: -10;
-    pointer-events: none;
-    background-image: url("/bg-meadow.jpg");
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
-    transform: scale(1.015);
-  }
-
-  /* Only dim gently in Dark Mode so light ink stays crisp over the clouds */
-  :root[data-surface="glass"] .almanac-wallpaper::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: light-dark(transparent, rgb(6 12 10 / 0.42));
-  }
-
-  :root[data-surface="glass"] body {
-    background: transparent;
-  }
-
-  /* Open canvas shell: painting flows unobstructed between floating glass panes */
-  :root[data-surface="glass"] .almanac-shell {
-    gap: 14px;
-    padding: 14px;
-  }
-
-  /* IMPORTANT: Always place `-webkit-backdrop-filter` BEFORE standard `backdrop-filter`
-     so LightningCSS preserves unprefixed `backdrop-filter` for Chromium / Edge WebView2. */
-  :root[data-surface="glass"] .almanac-sidebar {
-    top: 0;
-    height: 100%;
-    background-image: var(--glass-sheen);
-    border: 1px solid var(--color-line-card);
-    border-radius: var(--radius-panel);
-    box-shadow: var(--shadow-glass-panel);
-    -webkit-backdrop-filter: var(--glass-blur-chrome);
-    backdrop-filter: var(--glass-blur-chrome);
-  }
-
-  :root[data-surface="glass"] .almanac-main-wrap {
-    background: transparent;
-    padding: 0;
-  }
-
-  /* Main workspace container is completely clear — no white sheet over the painting */
-  :root[data-surface="glass"] .almanac-main {
-    background: transparent;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
-  /* Align PageBar left/right edges cleanly with PAGE_CONTAINER_CLASS below it */
-  :root[data-surface="glass"] .almanac-pagebar-wrap {
-    margin-inline: auto;
-    width: 100%;
-    max-width: 1440px;
-    padding-top: 0;
-    padding-inline: 16px;
-    background: transparent;
-  }
-
-  @media (min-width: 640px) {
-    :root[data-surface="glass"] .almanac-pagebar-wrap {
-      padding-inline: 24px;
-    }
-  }
-
-  @media (min-width: 1024px) {
-    :root[data-surface="glass"] .almanac-pagebar-wrap {
-      padding-inline: 32px;
-    }
-  }
-
-  :root[data-surface="glass"] .almanac-pagebar {
-    border: 1px solid var(--color-line-card);
-    border-radius: var(--radius-panel);
-    background-color: light-dark(rgb(255 255 255 / 0.50), rgb(12 18 15 / 0.56));
-    background-image: var(--glass-sheen);
-    box-shadow: var(--shadow-glass-panel);
-    -webkit-backdrop-filter: var(--glass-blur-chrome);
-    backdrop-filter: var(--glass-blur-chrome);
-  }
-
-  :root[data-surface="glass"] .almanac-pagebar-inner {
-    padding: 14px 20px;
-  }
-
-  @media (min-width: 640px) {
-    :root[data-surface="glass"] .almanac-pagebar-inner {
-      padding: 16px 24px;
-    }
-  }
-
-  /* Breathing gap between pinned PageBar and the clipped scroll viewport below it */
-  :root[data-surface="glass"] .almanac-scroll-body {
-    margin-top: 12px;
-  }
-
-  /* Crisp floating frosted pill for page subtitles sitting directly over the meadow */
-  :root[data-surface="glass"] .almanac-page-desc {
-    display: inline-block;
-    padding: 6px 14px;
-    border-radius: 999px;
-    border: 1px solid var(--color-line-card);
-    background-color: light-dark(rgb(255 255 255 / 0.52), rgb(12 18 15 / 0.56));
-    background-image: var(--glass-sheen);
-    box-shadow: var(--shadow-raised);
-    -webkit-backdrop-filter: blur(22px) saturate(180%) brightness(1.05);
-    backdrop-filter: blur(22px) saturate(180%) brightness(1.05);
-  }
-
-  /* Realistic bright frosted-glass blur on cards across every screen
-     (charts, briefing, jobs, inbox, bookmarks, settings, selected cards & lanes) */
-  :root[data-surface="glass"] .bg-card,
-  :root[data-surface="glass"] .rounded-card.bg-selected,
-  :root[data-surface="glass"] .rounded-panel.bg-selected,
-  :root[data-surface="glass"] .rounded-card.bg-paper,
-  :root[data-surface="glass"] .rounded-panel.bg-paper {
-    background-image: var(--glass-sheen);
-    box-shadow: var(--shadow-glass-card);
-    -webkit-backdrop-filter: var(--glass-blur-card);
-    backdrop-filter: var(--glass-blur-card);
-  }
-
-  :root[data-surface="glass"] .rounded-panel.bg-track {
-    border: 1px solid var(--color-line-card);
-    -webkit-backdrop-filter: blur(22px) saturate(175%) brightness(1.04);
-    backdrop-filter: blur(22px) saturate(175%) brightness(1.04);
-  }
-
-  /* Translucent glass for floating menus and confirmation dialogs */
-  :root[data-surface="glass"] .almanac-popover {
-    background-color: light-dark(rgb(255 255 255 / 0.72), rgb(14 20 17 / 0.78));
-    background-image: var(--glass-sheen);
-    -webkit-backdrop-filter: var(--glass-blur-popover);
-    backdrop-filter: var(--glass-blur-popover);
-    box-shadow: var(--shadow-menu);
-  }
-
-  :root[data-surface="glass"] .h-panel {
-    height: 100%;
-  }
-
-  @media (max-width: 639px) {
-    :root[data-surface="glass"] .almanac-shell {
-      gap: 8px;
-      padding: 8px;
-    }
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    :root[data-surface="glass"] {
-      --color-sidebar: light-dark(rgb(255 255 255 / 0.92), rgb(16 21 19 / 0.92));
-      --color-surface: light-dark(rgb(255 255 255 / 0.90), rgb(14 19 17 / 0.90));
-      --color-card: light-dark(rgb(255 255 255 / 0.94), rgb(20 26 23 / 0.94));
-      --glass-blur-card: none;
-      --glass-blur-chrome: none;
-      --glass-blur-popover: none;
-    }
-  }
-
-  /* Frosted shimmer sweep for loading skeletons */
+  /* Shimmer placeholder for streaming skeletons */
   @keyframes almanac-shimmer-sweep {
     0% {
       transform: translateX(-100%);
@@ -551,7 +301,6 @@
     overflow: hidden;
   }
 
-  /* Smooth zero-shift opacity entrance + interactive from-zero chart micro-interactions */
   @keyframes almanac-tab-in {
     from {
       opacity: 0;
@@ -606,44 +355,41 @@
       background: linear-gradient(
         90deg,
         transparent 0%,
-        light-dark(rgb(255 255 255 / 0.45), rgb(255 255 255 / 0.10)) 50%,
+        light-dark(rgb(255 255 255 / 0.65), rgb(255 255 255 / 0.08)) 50%,
         transparent 100%
       );
       animation: almanac-shimmer-sweep 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
     }
 
     .almanac-route-enter {
-      animation: almanac-tab-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
+      animation: almanac-tab-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .almanac-tab-panel[data-state="active"] {
-      animation: almanac-tab-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
+      animation: almanac-tab-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .almanac-bar-rise {
       transform-origin: bottom;
-      animation: almanac-bar-rise 560ms cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms) both;
+      animation: almanac-bar-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms) both;
     }
 
     .almanac-bar-expand {
       transform-origin: left;
-      animation: almanac-bar-expand 620ms cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms) both;
+      animation: almanac-bar-expand 580ms cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms) both;
     }
 
     .almanac-ring-draw {
-      animation: almanac-ring-draw 720ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+      animation: almanac-ring-draw 680ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
     }
 
     .almanac-heat-pop {
-      animation: almanac-heat-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms) both;
+      animation: almanac-heat-pop 340ms cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms) both;
     }
   }
 }
 
 @media print {
-  .almanac-wallpaper {
-    display: none !important;
-  }
   .almanac-shell,
   .almanac-main-wrap,
   .almanac-main,
@@ -652,4 +398,3 @@
     overflow: visible !important;
   }
 }
-
